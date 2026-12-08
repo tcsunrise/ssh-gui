@@ -61,3 +61,8 @@ export interface SshFile {
 
 export const readSshFile = (name: SshFileName) => invoke<SshFile>('read_ssh_file', { name })
 export const revealSshFile = (name: SshFileName) => invoke<void>('reveal_ssh_file', { name })
+
+export type DeployOutcome = 'added' | 'exists'
+
+export const deployKey = (host: string, keyPath: string, user: string | null, password: string) =>
+  invoke<DeployOutcome>('deploy_key', { host, keyPath, user, password })

@@ -1,6 +1,7 @@
 // Hide the console window in release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod deploy;
 mod files;
 mod keys;
 mod known_hosts;
@@ -11,6 +12,8 @@ use std::time::Duration;
 use tauri::Manager;
 
 fn main() {
+    deploy::handle_askpass();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
@@ -38,6 +41,7 @@ fn main() {
             terminal::open_terminal,
             files::read_ssh_file,
             files::reveal_ssh_file,
+            deploy::deploy_key,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

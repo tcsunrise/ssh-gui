@@ -1,13 +1,14 @@
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ChevronRight, Folder, Import, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, Import, KeySquare, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/display'
 import PageHeader from '@/components/PageHeader'
 import HostDialog from '@/components/HostDialog'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import ImportDialog from '@/components/ImportDialog'
+import DeployKeyDialog from '@/components/DeployKeyDialog'
 import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
 import { deleteHost, importHosts, listHosts, openTerminal, saveHost, type HostEntry } from '@/api'
@@ -75,6 +76,7 @@ export default function HostsPage() {
   const [editing, setEditing] = useState<HostEntry>()
   const [deleting, setDeleting] = useState<string>()
   const [importOpen, setImportOpen] = useState(false)
+  const [deployOpen, setDeployOpen] = useState(false)
   const [view, setView] = useViewMode('hosts')
   const { isOpen, toggleGroup } = useCollapsedGroups()
 
@@ -148,6 +150,9 @@ export default function HostsPage() {
       <PageHeader title="SSH Hosts">
         <Button variant="outline" onClick={() => refetch()}>
           <RefreshCw /> Refresh
+        </Button>
+        <Button variant="outline" onClick={() => setDeployOpen(true)} disabled={!hosts?.length}>
+          <KeySquare /> Deploy Key
         </Button>
         <Button variant="outline" onClick={() => setImportOpen(true)}>
           <Import /> Import
@@ -263,6 +268,8 @@ export default function HostsPage() {
         onClose={() => setImportOpen(false)}
         onImport={(entries) => bulkImport.mutate(entries)}
       />
+
+      <DeployKeyDialog open={deployOpen} hosts={hosts ?? []} onClose={() => setDeployOpen(false)} />
 
       <ConfirmDialog
         open={deleting !== undefined}

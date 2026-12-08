@@ -132,12 +132,20 @@ pub async fn generate_key(
     Ok(())
 }
 
+/// The single `<type> <base64> [comment]` line of the public key next to `path`
+pub(crate) fn public_key_line(path: &str) -> Result<String, String> {
+    let path = checked_path(path)?;
+    let content = fs::read_to_string(pub_path(&path)).map_err(|e| format!("Failed to read public key: {e}"))?;
+    let line = content.trim();
+    if line.is_empty() || line.contains(['\n', '\r']) || line.split_whitespace().count() < 2 {
+        return Err("The public key file is not a single valid key line".into());
+    }
+    Ok(line.to_string())
+}
+
 #[tauri::command]
 pub async fn read_public_key(path: String) -> Result<String, String> {
-    let path = checked_path(&path)?;
-    fs::read_to_string(pub_path(&path))
-        .map(|s| s.trim().to_string())
-        .map_err(|e| format!("Failed to read public key: {e}"))
+    public_key_line(&path)
 }
 
 #[tauri::command]

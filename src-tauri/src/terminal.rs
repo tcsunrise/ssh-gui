@@ -4,7 +4,7 @@ use std::process::Command;
 
 /// Aliases are passed as process arguments; keep them to characters that
 /// neither `wt.exe` (`;` separates commands) nor ssh treat specially.
-fn is_safe_alias(name: &str) -> bool {
+pub(crate) fn is_safe_alias(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-@:".contains(c))
