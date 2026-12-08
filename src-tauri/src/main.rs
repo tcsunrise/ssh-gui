@@ -7,9 +7,23 @@ mod known_hosts;
 mod terminal;
 mod ssh_config;
 
+use std::time::Duration;
+use tauri::Manager;
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            // The frontend shows the window after its first paint; this is a
+            // fallback so the window never stays hidden if that fails
+            if let Some(window) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    let _ = window.show();
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             ssh_config::list_hosts,
             ssh_config::save_host,

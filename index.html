@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SSH GUI</title>
+    <script>
+      // Apply the saved theme before first paint so dark mode doesn't flash white
+      try {
+        const saved = localStorage.getItem('dark')
+        const dark = saved === null ? matchMedia('(prefers-color-scheme: dark)').matches : saved === '1'
+        if (dark) document.documentElement.classList.add('dark')
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
