@@ -39,4 +39,4 @@ git tag v0.1.1
 git push origin v0.1.1
 ```
 
-GitHub Actions builds the Windows, macOS and Linux installers and creates a draft release.
+GitHub Actions builds the Windows, macOS and Linux installers and publishes the release.
