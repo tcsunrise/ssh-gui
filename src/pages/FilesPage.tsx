@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/PageHeader'
 import { readSshFile, revealSshFile, type SshFileName } from '@/api'
 import { cn, errorText } from '@/lib/utils'
+import { useIpMask } from '@/lib/privacy'
 
 const FILES: SshFileName[] = ['config', 'known_hosts']
 
 export default function FilesPage() {
   const [file, setFile] = useState<SshFileName>('config')
+  const { mask } = useIpMask()
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['sshFile', file],
     queryFn: () => readSshFile(file),
@@ -67,7 +69,7 @@ export default function FilesPage() {
             {lines.map((line, i) => (
               <div key={i} className="hover:bg-muted/50 flex">
                 <span className="text-muted-foreground w-12 shrink-0 pr-4 text-right select-none">{i + 1}</span>
-                <span className="pr-4 whitespace-pre">{line || ' '}</span>
+                <span className="pr-4 whitespace-pre">{mask(line) || ' '}</span>
               </div>
             ))}
           </pre>

@@ -12,6 +12,7 @@ import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
 import { deleteKey, generateKey, listKeys, readPublicKey, type KeyInfo } from '@/api'
 import { errorText } from '@/lib/utils'
+import { useIpMask } from '@/lib/privacy'
 
 export default function KeysPage() {
   const queryClient = useQueryClient()
@@ -19,6 +20,7 @@ export default function KeysPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState<KeyInfo>()
   const [view, setView] = useViewMode('keys', 'cards')
+  const { mask } = useIpMask()
 
   const { data: keys, isLoading, error, refetch } = useQuery({ queryKey: ['keys'], queryFn: listKeys })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['keys'] })
@@ -126,7 +128,7 @@ export default function KeysPage() {
                 <TableCell>
                   <Badge>{k.key_type}</Badge>
                 </TableCell>
-                <TableCell className="text-muted-foreground max-w-48 truncate">{k.comment || '-'}</TableCell>
+                <TableCell className="text-muted-foreground max-w-48 truncate">{mask(k.comment) || '-'}</TableCell>
                 <TableCell className="text-muted-foreground max-w-72 truncate font-mono text-xs">{k.fingerprint}</TableCell>
                 <TableCell className="text-right">{actions(k)}</TableCell>
               </TableRow>

@@ -13,6 +13,7 @@ import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
 import { deleteHost, importHosts, listHosts, openTerminal, saveHost, type HostEntry } from '@/api'
 import { cn, errorText } from '@/lib/utils'
+import { useIpMask } from '@/lib/privacy'
 
 const UNGROUPED = 'Ungrouped'
 const COLLAPSED_KEY = 'hosts:collapsed'
@@ -79,6 +80,7 @@ export default function HostsPage() {
   const [deployOpen, setDeployOpen] = useState(false)
   const [view, setView] = useViewMode('hosts')
   const { isOpen, toggleGroup } = useCollapsedGroups()
+  const { mask } = useIpMask()
 
   const { data: hosts, isLoading, error, refetch } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['hosts'] })
@@ -114,7 +116,7 @@ export default function HostsPage() {
     onError: (e) => toast.error(errorText(e)),
   })
 
-  const connect = (name: string) => openTerminal(name).catch((e) => toast.error(errorText(e)))
+  const connect = (name: string) => openTerminal(name).catch((e) => toast.error(mask(errorText(e))))
 
   const q = query.trim().toLowerCase()
   const filtered = (hosts ?? []).filter((h) =>
@@ -192,7 +194,7 @@ export default function HostsPage() {
                           <div className="truncate font-medium">{h.name}</div>
                           <div className="text-muted-foreground truncate font-mono text-xs">
                             {h.user ? `${h.user}@` : ''}
-                            {h.hostname ?? h.name}
+                            {mask(h.hostname ?? h.name)}
                             {h.port && h.port !== 22 ? `:${h.port}` : ''}
                           </div>
                         </div>
@@ -232,9 +234,9 @@ export default function HostsPage() {
                     <TableRow key={h.name}>
                       <TableCell className={cn(grouped && 'pl-8')}>
                         <span className="font-medium">{h.name}</span>
-                        {h.proxy_jump && <Badge className="ml-2">via {h.proxy_jump}</Badge>}
+                        {h.proxy_jump && <Badge className="ml-2">via {mask(h.proxy_jump)}</Badge>}
                       </TableCell>
-                      <TableCell>{h.hostname ?? '-'}</TableCell>
+                      <TableCell>{h.hostname ? mask(h.hostname) : '-'}</TableCell>
                       <TableCell>{h.user ?? '-'}</TableCell>
                       <TableCell>{h.port ?? 22}</TableCell>
                       <TableCell className="text-muted-foreground max-w-60 truncate">{h.identity_file ?? '-'}</TableCell>

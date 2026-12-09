@@ -7,6 +7,7 @@ import { Field, Input } from '@/components/ui/form'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/display'
 import { deployKey, listKeys, type HostEntry } from '@/api'
 import { cn, errorText } from '@/lib/utils'
+import { useIpMask } from '@/lib/privacy'
 
 interface Props {
   open: boolean
@@ -54,6 +55,7 @@ export default function DeployKeyDialog({ open, hosts, onClose }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [statuses, setStatuses] = useState<Record<string, Status>>({})
   const [running, setRunning] = useState(false)
+  const { mask, maskText } = useIpMask()
 
   const targets = useMemo(() => hosts.filter((h) => isConnectable(h.name)), [hosts])
   const groups = useMemo(() => {
@@ -198,13 +200,13 @@ export default function DeployKeyDialog({ open, hosts, onClose }: Props) {
                         <span className="w-40 truncate font-medium">{h.name}</span>
                         <span className="text-muted-foreground w-36 truncate font-mono text-xs">
                           {(user.trim() || h.user) ? `${user.trim() || h.user}@` : ''}
-                          {h.hostname ?? h.name}
+                          {mask(h.hostname ?? h.name)}
                         </span>
                         <span
                           className={cn('min-w-0 flex-1 truncate text-xs', status?.state === 'error' ? 'text-destructive' : 'text-muted-foreground')}
-                          title={status?.state === 'error' ? status.message : undefined}
+                          title={status?.state === 'error' ? maskText(status.message) : undefined}
                         >
-                          {status?.state === 'error' ? status.message : status?.state === 'exists' ? 'already present' : status?.state === 'added' ? 'added' : ''}
+                          {status?.state === 'error' ? mask(status.message) : status?.state === 'exists' ? 'already present' : status?.state === 'added' ? 'added' : ''}
                         </span>
                         <StatusIcon status={status} />
                       </label>

@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
-import { FileText, KeyRound, Monitor, Moon, ShieldCheck, Terminal } from 'lucide-react'
+import { EyeOff, FileText, KeyRound, Monitor, Moon, ShieldCheck, Terminal } from 'lucide-react'
 import { Switch } from '@/components/ui/form'
 import HostsPage from '@/pages/HostsPage'
 import KeysPage from '@/pages/KeysPage'
 import KnownHostsPage from '@/pages/KnownHostsPage'
 import FilesPage from '@/pages/FilesPage'
 import { cn } from '@/lib/utils'
+import { PrivacyProvider, usePrivacy } from '@/lib/privacy'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } },
@@ -35,52 +36,69 @@ function useDarkMode() {
   return [dark, setDark] as const
 }
 
+function HideIpsToggle() {
+  const { hideIps, setHideIps } = usePrivacy()
+  return (
+    <label className="text-muted-foreground flex items-center justify-between px-2 text-sm">
+      <span className="flex items-center gap-2">
+        <EyeOff className="size-4" /> Hide IPs
+      </span>
+      <Switch checked={hideIps} onCheckedChange={setHideIps} />
+    </label>
+  )
+}
+
 export default function App() {
   const [dark, setDark] = useDarkMode()
 
   return (
     <QueryClientProvider client={queryClient}>
-      <HashRouter>
-        <div className="flex h-full">
-          <aside className="bg-sidebar flex w-52 shrink-0 flex-col gap-6 border-r p-4">
-            <div className="flex items-center gap-2 px-2 font-semibold">
-              <Terminal className="size-5" /> SSH GUI
-            </div>
-            <nav className="grid gap-1">
-              {NAV.map(({ to, label, icon: Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end
-                  className={({ isActive }) =>
-                    cn(
-                      'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
-                      isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60',
-                    )
-                  }
-                >
-                  <Icon className="size-4" /> {label}
-                </NavLink>
-              ))}
-            </nav>
-            <label className="text-muted-foreground mt-auto flex items-center justify-between px-2 text-sm">
-              <span className="flex items-center gap-2">
-                <Moon className="size-4" /> Dark mode
-              </span>
-              <Switch checked={dark} onCheckedChange={setDark} />
-            </label>
-          </aside>
-          <main className="flex-1 overflow-auto p-8">
-            <Routes>
-              <Route path="/" element={<HostsPage />} />
-              <Route path="/keys" element={<KeysPage />} />
-              <Route path="/known-hosts" element={<KnownHostsPage />} />
-              <Route path="/files" element={<FilesPage />} />
-            </Routes>
-          </main>
-        </div>
-      </HashRouter>
-      <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} richColors />
+      <PrivacyProvider>
+        <HashRouter>
+          <div className="flex h-full">
+            <aside className="bg-sidebar flex w-52 shrink-0 flex-col gap-6 border-r p-4">
+              <div className="flex items-center gap-2 px-2 font-semibold">
+                <Terminal className="size-5" /> SSH GUI
+              </div>
+              <nav className="grid gap-1">
+                {NAV.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
+                        isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60',
+                      )
+                    }
+                  >
+                    <Icon className="size-4" /> {label}
+                  </NavLink>
+                ))}
+              </nav>
+              <div className="mt-auto grid gap-3">
+                <HideIpsToggle />
+                <label className="text-muted-foreground flex items-center justify-between px-2 text-sm">
+                  <span className="flex items-center gap-2">
+                    <Moon className="size-4" /> Dark mode
+                  </span>
+                  <Switch checked={dark} onCheckedChange={setDark} />
+                </label>
+              </div>
+            </aside>
+            <main className="flex-1 overflow-auto p-8">
+              <Routes>
+                <Route path="/" element={<HostsPage />} />
+                <Route path="/keys" element={<KeysPage />} />
+                <Route path="/known-hosts" element={<KnownHostsPage />} />
+                <Route path="/files" element={<FilesPage />} />
+              </Routes>
+            </main>
+          </div>
+        </HashRouter>
+        <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} richColors />
+      </PrivacyProvider>
     </QueryClientProvider>
   )
 }

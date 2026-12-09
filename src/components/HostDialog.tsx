@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, Input } from '@/components/ui/form'
 import { GroupInput, KeyPathInput } from '@/components/pickers'
 import type { HostEntry } from '@/api'
+import { useIpMask } from '@/lib/privacy'
 
 interface Props {
   open: boolean
@@ -17,6 +18,7 @@ const empty: HostEntry = { name: '', extra: [] }
 
 export default function HostDialog({ open, host, saving, onClose, onSave }: Props) {
   const [form, setForm] = useState<HostEntry>(empty)
+  const { maskInput } = useIpMask()
 
   useEffect(() => {
     if (open) setForm(host ?? empty)
@@ -61,7 +63,7 @@ export default function HostDialog({ open, host, saving, onClose, onSave }: Prop
             <GroupInput id="group" value={form.group ?? ''} onChange={(v) => set('group', v)} />
           </Field>
           <Field label="Address (HostName)" htmlFor="hostname" className="col-span-2">
-            <Input id="hostname" value={form.hostname ?? ''} onChange={(e) => set('hostname', e.target.value)} placeholder="192.168.1.10" />
+            <Input id="hostname" className={maskInput} value={form.hostname ?? ''} onChange={(e) => set('hostname', e.target.value)} placeholder="192.168.1.10" />
           </Field>
           <Field label="Port" htmlFor="port">
             <Input
@@ -81,7 +83,7 @@ export default function HostDialog({ open, host, saving, onClose, onSave }: Prop
             <KeyPathInput id="identity" value={form.identity_file ?? ''} onChange={(v) => set('identity_file', v)} />
           </Field>
           <Field label="Jump Host (ProxyJump)" htmlFor="jump" className="col-span-3">
-            <Input id="jump" value={form.proxy_jump ?? ''} onChange={(e) => set('proxy_jump', e.target.value)} placeholder="bastion" />
+            <Input id="jump" className={maskInput} value={form.proxy_jump ?? ''} onChange={(e) => set('proxy_jump', e.target.value)} placeholder="bastion" />
           </Field>
         </form>
 

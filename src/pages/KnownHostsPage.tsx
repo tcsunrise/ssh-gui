@@ -10,6 +10,7 @@ import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
 import { listKnownHosts, removeKnownHosts, type KnownHost } from '@/api'
 import { cn, errorText } from '@/lib/utils'
+import { useIpMask } from '@/lib/privacy'
 
 const checkbox = 'accent-primary size-4 cursor-pointer align-middle'
 
@@ -19,6 +20,7 @@ export default function KnownHostsPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
   const [view, setView] = useViewMode('known-hosts')
+  const { mask } = useIpMask()
 
   const { data: entries, isLoading, error, refetch } = useQuery({ queryKey: ['knownHosts'], queryFn: listKnownHosts })
 
@@ -54,7 +56,7 @@ export default function KnownHostsPage() {
 
   const empty = q ? 'No matching entries' : 'known_hosts is empty'
   const hostLabel = (e: KnownHost) =>
-    e.hashed ? <span className="text-muted-foreground italic">hashed entry</span> : <span className="font-mono text-sm">{e.hosts.join(', ')}</span>
+    e.hashed ? <span className="text-muted-foreground italic">hashed entry</span> : <span className="font-mono text-sm">{mask(e.hosts.join(', '))}</span>
 
   return (
     <>

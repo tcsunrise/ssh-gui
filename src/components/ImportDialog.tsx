@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, Input } from '@/components/ui/form'
 import { GroupInput, KeyPathInput } from '@/components/pickers'
 import type { HostEntry } from '@/api'
+import { useIpMask } from '@/lib/privacy'
+import { cn } from '@/lib/utils'
 
 interface Props {
   open: boolean
@@ -36,6 +38,7 @@ const aliasFor = (template: string, ip: string, index: number) =>
 
 export default function ImportDialog({ open, importing, onClose, onImport }: Props) {
   const [form, setForm] = useState<Shared>(initial)
+  const { mask, maskInput } = useIpMask()
 
   useEffect(() => {
     if (open) setForm(initial)
@@ -103,7 +106,10 @@ export default function ImportDialog({ open, importing, onClose, onImport }: Pro
               onChange={(e) => set('ips', e.target.value)}
               placeholder={'10.0.0.11\n10.0.0.12\n10.0.0.13'}
               spellCheck={false}
-              className="border-input dark:bg-input/30 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-52 w-full resize-none rounded-md border bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+              className={cn(
+                'border-input dark:bg-input/30 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-52 w-full resize-none rounded-md border bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none focus-visible:ring-[3px]',
+                maskInput,
+              )}
             />
           </Field>
           <Field label="Alias Template" htmlFor="alias" required hint="Use {ip}, {last} or {n}, e.g. web-{last}" error={error}>
@@ -118,7 +124,7 @@ export default function ImportDialog({ open, importing, onClose, onImport }: Pro
             </Field>
           </div>
           <Field label="Jump Host (ProxyJump)" htmlFor="imp-jump">
-            <Input id="imp-jump" value={form.jump} onChange={(e) => set('jump', e.target.value)} placeholder="Optional" />
+            <Input id="imp-jump" className={maskInput} value={form.jump} onChange={(e) => set('jump', e.target.value)} placeholder="Optional" />
           </Field>
           <Field label="Group" htmlFor="imp-group" className="col-span-2">
             <GroupInput id="imp-group" value={form.group} onChange={(v) => set('group', v)} />
@@ -132,7 +138,7 @@ export default function ImportDialog({ open, importing, onClose, onImport }: Pro
           <div className="bg-muted/50 max-h-28 overflow-y-auto rounded-md px-3 py-2 font-mono text-xs">
             {ips.map((ip, i) => (
               <div key={ip}>
-                {aliases[i]} <span className="text-muted-foreground">→ {ip}</span>
+                {aliases[i]} <span className="text-muted-foreground">→ {mask(ip)}</span>
               </div>
             ))}
           </div>
