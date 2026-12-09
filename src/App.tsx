@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
-import { EyeOff, FileText, KeyRound, Monitor, Moon, ShieldCheck, Terminal } from 'lucide-react'
+import { EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Terminal } from 'lucide-react'
 import { Switch } from '@/components/ui/form'
+import { TerminalBar, TerminalPanel } from '@/components/TerminalPanel'
 import HostsPage from '@/pages/HostsPage'
 import KeysPage from '@/pages/KeysPage'
 import KnownHostsPage from '@/pages/KnownHostsPage'
 import FilesPage from '@/pages/FilesPage'
 import { cn } from '@/lib/utils'
 import { PrivacyProvider, usePrivacy } from '@/lib/privacy'
+import { TerminalsProvider } from '@/lib/terminals'
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } },
@@ -22,29 +24,110 @@ const NAV = [
   { to: '/files', label: 'Local Files', icon: FileText },
 ]
 
-function useDarkMode() {
-  const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem('dark')
-    return saved === null ? window.matchMedia('(prefers-color-scheme: dark)').matches : saved === '1'
+/** A boolean preference kept in localStorage */
+function useStoredFlag(key: string, initial: () => boolean) {
+  const [value, setValue] = useState(() => {
+    try {
+      const saved = localStorage.getItem(key)
+      return saved === null ? initial() : saved === '1'
+    } catch {
+      return initial()
+    }
   })
 
   useEffect(() => {
+    try {
+      localStorage.setItem(key, value ? '1' : '0')
+    } catch {
+      // storage unavailable; the choice just won't persist
+    }
+  }, [key, value])
+
+  return [value, setValue] as const
+}
+
+function useDarkMode() {
+  const [dark, setDark] = useStoredFlag('dark', () => window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
-    localStorage.setItem('dark', dark ? '1' : '0')
   }, [dark])
 
   return [dark, setDark] as const
 }
 
-function HideIpsToggle() {
-  const { hideIps, setHideIps } = usePrivacy()
+/** A sidebar on/off setting: a labelled switch, or an icon toggle when the sidebar is collapsed */
+function SidebarToggle(props: { icon: ReactNode; label: string; checked: boolean; onChange: (v: boolean) => void; collapsed: boolean }) {
+  const { icon, label, checked, onChange, collapsed } = props
+  if (collapsed) {
+    return (
+      <button
+        title={label}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          'flex justify-center rounded-md py-2 transition-colors [&_svg]:size-4',
+          checked ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/60',
+        )}
+      >
+        {icon}
+      </button>
+    )
+  }
   return (
-    <label className="text-muted-foreground flex items-center justify-between px-2 text-sm">
+    <label className="text-muted-foreground flex items-center justify-between px-2 text-sm [&_svg]:size-4">
       <span className="flex items-center gap-2">
-        <EyeOff className="size-4" /> Hide IPs
+        {icon} {label}
       </span>
-      <Switch checked={hideIps} onCheckedChange={setHideIps} />
+      <Switch checked={checked} onCheckedChange={onChange} />
     </label>
+  )
+}
+
+function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => void }) {
+  const { hideIps, setHideIps } = usePrivacy()
+  const [collapsed, setCollapsed] = useStoredFlag('sidebarCollapsed', () => false)
+  const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+
+  return (
+    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r py-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-52 px-4')}>
+      <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between pl-2')}>
+        {!collapsed && (
+          <span className="flex items-center gap-2 font-semibold">
+            <Terminal className="size-5" /> SSH GUI
+          </span>
+        )}
+        <button
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          onClick={() => setCollapsed(!collapsed)}
+          className="text-muted-foreground hover:bg-accent hover:text-foreground rounded-md p-1.5 transition-colors"
+        >
+          <CollapseIcon className="size-4" />
+        </button>
+      </div>
+      <nav className="grid gap-1">
+        {NAV.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end
+            title={collapsed ? label : undefined}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-2 rounded-md py-2 text-sm transition-colors',
+                collapsed ? 'justify-center' : 'px-3',
+                isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60',
+              )
+            }
+          >
+            <Icon className="size-4" /> {!collapsed && label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="mt-auto grid gap-3">
+        <SidebarToggle icon={<EyeOff />} label="Hide IPs" checked={hideIps} onChange={setHideIps} collapsed={collapsed} />
+        <SidebarToggle icon={<Moon />} label="Dark mode" checked={dark} onChange={setDark} collapsed={collapsed} />
+      </div>
+    </aside>
   )
 }
 
@@ -55,47 +138,24 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <PrivacyProvider>
         <HashRouter>
-          <div className="flex h-full">
-            <aside className="bg-sidebar flex w-52 shrink-0 flex-col gap-6 border-r p-4">
-              <div className="flex items-center gap-2 px-2 font-semibold">
-                <Terminal className="size-5" /> SSH GUI
+          <TerminalsProvider>
+            <div className="flex h-full">
+              <Sidebar dark={dark} setDark={setDark} />
+              {/* Page on top, terminal panel docked below it, status bar at the bottom */}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <main className="min-h-0 flex-1 overflow-auto p-8">
+                  <Routes>
+                    <Route path="/" element={<HostsPage />} />
+                    <Route path="/keys" element={<KeysPage />} />
+                    <Route path="/known-hosts" element={<KnownHostsPage />} />
+                    <Route path="/files" element={<FilesPage />} />
+                  </Routes>
+                </main>
+                <TerminalPanel />
+                <TerminalBar />
               </div>
-              <nav className="grid gap-1">
-                {NAV.map(({ to, label, icon: Icon }) => (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors',
-                        isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60',
-                      )
-                    }
-                  >
-                    <Icon className="size-4" /> {label}
-                  </NavLink>
-                ))}
-              </nav>
-              <div className="mt-auto grid gap-3">
-                <HideIpsToggle />
-                <label className="text-muted-foreground flex items-center justify-between px-2 text-sm">
-                  <span className="flex items-center gap-2">
-                    <Moon className="size-4" /> Dark mode
-                  </span>
-                  <Switch checked={dark} onCheckedChange={setDark} />
-                </label>
-              </div>
-            </aside>
-            <main className="flex-1 overflow-auto p-8">
-              <Routes>
-                <Route path="/" element={<HostsPage />} />
-                <Route path="/keys" element={<KeysPage />} />
-                <Route path="/known-hosts" element={<KnownHostsPage />} />
-                <Route path="/files" element={<FilesPage />} />
-              </Routes>
-            </main>
-          </div>
+            </div>
+          </TerminalsProvider>
         </HashRouter>
         <Toaster position="bottom-right" theme={dark ? 'dark' : 'light'} richColors />
       </PrivacyProvider>

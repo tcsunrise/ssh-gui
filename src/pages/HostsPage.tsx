@@ -11,9 +11,10 @@ import ImportDialog from '@/components/ImportDialog'
 import DeployKeyDialog from '@/components/DeployKeyDialog'
 import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
-import { deleteHost, importHosts, listHosts, openTerminal, saveHost, type HostEntry } from '@/api'
+import { deleteHost, importHosts, listHosts, saveHost, type HostEntry } from '@/api'
 import { cn, errorText } from '@/lib/utils'
 import { useIpMask } from '@/lib/privacy'
+import { useTerminals } from '@/lib/terminals'
 
 const UNGROUPED = 'Ungrouped'
 const COLLAPSED_KEY = 'hosts:collapsed'
@@ -116,7 +117,7 @@ export default function HostsPage() {
     onError: (e) => toast.error(errorText(e)),
   })
 
-  const connect = (name: string) => openTerminal(name).catch((e) => toast.error(mask(errorText(e))))
+  const { open: openSession } = useTerminals()
 
   const q = query.trim().toLowerCase()
   const filtered = (hosts ?? []).filter((h) =>
@@ -133,7 +134,7 @@ export default function HostsPage() {
 
   const actions = (h: HostEntry) => (
     <>
-      <Button variant="ghost" size="icon" title="Open in Windows Terminal" onClick={() => connect(h.name)}>
+      <Button variant="ghost" size="icon" title="Connect" onClick={() => openSession(h.name)}>
         <SquareTerminal />
       </Button>
       <Button variant="ghost" size="icon" title="Edit" onClick={() => openDialog(h)}>

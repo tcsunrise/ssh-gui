@@ -5,7 +5,8 @@ mod deploy;
 mod files;
 mod keys;
 mod known_hosts;
-mod terminal;
+mod sftp;
+mod shell;
 mod ssh_config;
 
 use std::time::Duration;
@@ -16,6 +17,8 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(shell::Sessions::default())
         .setup(|app| {
             // The frontend shows the window after its first paint; this is a
             // fallback so the window never stays hidden if that fails
@@ -38,7 +41,17 @@ fn main() {
             keys::delete_key,
             known_hosts::list_known_hosts,
             known_hosts::remove_known_hosts,
-            terminal::open_terminal,
+            shell::shell_open,
+            shell::shell_write,
+            shell::shell_resize,
+            shell::shell_close,
+            sftp::sftp_home,
+            sftp::sftp_list,
+            sftp::sftp_mkdir,
+            sftp::sftp_rename,
+            sftp::sftp_remove,
+            sftp::sftp_download,
+            sftp::sftp_upload,
             files::read_ssh_file,
             files::reveal_ssh_file,
             deploy::deploy_key,

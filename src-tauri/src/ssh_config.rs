@@ -242,6 +242,103 @@ pub async fn delete_host(name: String) -> Result<(), String> {
     store(&blocks)
 }
 
+/// Connection settings for one alias, resolved the way `ssh` reads its config:
+/// every matching `Host` block (and the leading global section) contributes,
+/// and the first value seen for an option wins
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ResolvedHost {
+    pub hostname: String,
+    pub user: Option<String>,
+    pub port: u16,
+    pub identity_files: Vec<String>,
+    pub identities_only: bool,
+    pub proxy_jump: Option<String>,
+    pub proxy_command: Option<String>,
+}
+
+/// `ssh_config` glob: `*` matches any run, `?` any single character
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
+    let (mut pi, mut ti, mut star, mut mark) = (0, 0, None, 0);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi].eq_ignore_ascii_case(&t[ti])) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ti;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&c| c == '*')
+}
+
+/// A `Host` line matches when some pattern matches and no negated (`!`) pattern does
+fn host_matches(patterns: &str, alias: &str) -> bool {
+    let mut matched = false;
+    for pattern in patterns.split_whitespace() {
+        match pattern.strip_prefix('!') {
+            Some(negated) if glob_match(negated, alias) => return false,
+            Some(_) => {}
+            None => matched |= glob_match(pattern, alias),
+        }
+    }
+    matched
+}
+
+fn resolve_in(content: &str, alias: &str) -> ResolvedHost {
+    let mut r = ResolvedHost::default();
+    let (mut hostname, mut port, mut identities_only) = (None, None, None);
+    // Options before the first Host/Match line apply to every host
+    let mut active = true;
+
+    for line in content.lines() {
+        let (key, value) = split_line(line);
+        if key.is_empty() || key.starts_with('#') {
+            continue;
+        }
+        let value = value.trim_matches('"').to_string();
+        match key.to_ascii_lowercase().as_str() {
+            "host" => active = host_matches(&value, alias),
+            // Match criteria are not evaluated; skip those blocks
+            "match" => active = false,
+            _ if !active => {}
+            "hostname" => _ = hostname.get_or_insert(value),
+            "user" => _ = r.user.get_or_insert(value),
+            "port" => _ = port.get_or_insert(value.parse().unwrap_or(22)),
+            "identityfile" => r.identity_files.push(value),
+            "identitiesonly" => _ = identities_only.get_or_insert(value.eq_ignore_ascii_case("yes")),
+            "proxyjump" => _ = r.proxy_jump.get_or_insert(value),
+            "proxycommand" => _ = r.proxy_command.get_or_insert(value),
+            _ => {}
+        }
+    }
+
+    r.hostname = hostname.map_or_else(|| alias.to_string(), |h| h.replace("%h", alias));
+    r.port = port.unwrap_or(22);
+    r.identities_only = identities_only.unwrap_or(false);
+    r.proxy_jump = r.proxy_jump.filter(|j| !j.eq_ignore_ascii_case("none"));
+    r.proxy_command = r.proxy_command.filter(|c| !c.eq_ignore_ascii_case("none"));
+    r
+}
+
+/// Resolve `alias` against `~/.ssh/config` (a missing file gives the defaults)
+pub fn resolve(alias: &str) -> Result<ResolvedHost, String> {
+    let path = config_path()?;
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Failed to read {}: {e}", path.display())),
+    };
+    Ok(resolve_in(&content, alias))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +401,37 @@ Host db
         let result = merge_new(&mut blocks, vec![host("web"), host("app-1"), host("app-2")]);
         assert_eq!(result, ImportResult { added: 2, skipped: vec!["web".into()] });
         assert_eq!(blocks.len(), 6);
+    }
+    #[test]
+    fn resolve_merges_matching_blocks_first_value_wins() {
+        let text = "User global
+Host web
+    HostName 10.0.0.1
+    IdentityFile ~/.ssh/web
+Host * !db
+    User star
+    Port 2222
+    IdentityFile ~/.ssh/common
+Match host x
+    User nope
+";
+        let web = resolve_in(text, "web");
+        assert_eq!(web.hostname, "10.0.0.1");
+        assert_eq!(web.user.as_deref(), Some("global"));
+        assert_eq!(web.port, 2222);
+        assert_eq!(web.identity_files, vec!["~/.ssh/web", "~/.ssh/common"]);
+
+        let db = resolve_in(text, "db");
+        assert_eq!(db.hostname, "db");
+        assert_eq!(db.port, 22);
+        assert!(db.identity_files.is_empty());
+    }
+
+    #[test]
+    fn globs_match_like_ssh() {
+        assert!(host_matches("*.prod", "a.prod"));
+        assert!(host_matches("web-?", "web-1"));
+        assert!(!host_matches("web-?", "web-12"));
+        assert!(!host_matches("* !b*", "bastion"));
     }
 }

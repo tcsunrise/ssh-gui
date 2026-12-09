@@ -1,0 +1,407 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Channel } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { ContextMenu } from 'radix-ui'
+import { toast } from 'sonner'
+import {
+  ArrowUp,
+  Download,
+  File,
+  Folder,
+  FolderPlus,
+  FolderUp,
+  House,
+  Link2,
+  LoaderCircle,
+  RefreshCw,
+  Upload,
+} from 'lucide-react'
+import {
+  sftpDownload,
+  sftpHome,
+  sftpList,
+  sftpMkdir,
+  sftpRemove,
+  sftpRename,
+  sftpUpload,
+  type RemoteFile,
+  type TransferProgress,
+} from '@/api'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/form'
+import { cn, errorText } from '@/lib/utils'
+
+const parentOf = (path: string) => path.replace(/\/[^/]+\/?$/, '') || '/'
+const joinPath = (dir: string, name: string) => (dir.endsWith('/') ? dir + name : `${dir}/${name}`)
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let n = bytes / 1024
+  let i = 0
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024
+    i++
+  }
+  return `${n.toFixed(n < 10 ? 1 : 0)} ${units[i]}`
+}
+
+const formatTime = (secs?: number) => (secs ? new Date(secs * 1000).toLocaleString() : '')
+
+/** Run a transfer with a toast that tracks its progress */
+async function withProgress(label: string, run: (channel: Channel<TransferProgress>) => Promise<void>) {
+  const id = toast.loading(label)
+  const channel = new Channel<TransferProgress>()
+  channel.onmessage = ({ done, total }) => {
+    const pct = total ? Math.floor((done / total) * 100) : 100
+    toast.loading(`${label} ${pct}% (${formatSize(done)} / ${formatSize(total)})`, { id })
+  }
+  try {
+    await run(channel)
+    toast.success(`${label} done`, { id })
+    return true
+  } catch (e) {
+    toast.error(`${label} failed: ${errorText(e)}`, { id })
+    return false
+  }
+}
+
+function NameDialog(props: { title: string; initial: string; onSubmit: (name: string) => void; onClose: () => void }) {
+  const [name, setName] = useState(props.initial)
+  const valid = name.trim() && !name.includes('/')
+  return (
+    <Dialog open onOpenChange={(o) => !o && props.onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{props.title}</DialogTitle>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (valid) props.onSubmit(name.trim())
+          }}
+          className="grid gap-4"
+        >
+          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={props.onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!valid}>
+              OK
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ToolButton({ title, onClick, disabled, children }: { title: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button
+      title={title}
+      onClick={onClick}
+      disabled={disabled}
+      className="text-muted-foreground hover:bg-accent hover:text-foreground rounded p-1 transition-colors disabled:opacity-40 [&_svg]:size-4"
+    >
+      {children}
+    </button>
+  )
+}
+
+const MENU_ITEM = 'focus:bg-accent flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none select-none [&_svg]:size-4'
+
+interface Props {
+  /** Session to run over; `null` while its console is not connected */
+  sessionId: number | null
+  visible: boolean
+}
+
+/** Remote file browser over a console's SSH connection. Drop files from the desktop to upload them. */
+export default function SftpBrowser({ sessionId, visible }: Props) {
+  const [path, setPath] = useState<string | null>(null)
+  const [pathInput, setPathInput] = useState('')
+  const [files, setFiles] = useState<RemoteFile[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [naming, setNaming] = useState<{ title: string; initial: string; submit: (name: string) => void } | null>(null)
+  const [deleting, setDeleting] = useState<RemoteFile | null>(null)
+  const [dropping, setDropping] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(
+    async (dir: string) => {
+      if (sessionId === null) return
+      setLoading(true)
+      try {
+        setFiles(await sftpList(sessionId, dir))
+        setPath(dir)
+        setPathInput(dir)
+        setError(null)
+        setSelected(null)
+      } catch (e) {
+        setError(errorText(e))
+      } finally {
+        setLoading(false)
+      }
+    },
+    [sessionId],
+  )
+
+  const goHome = useCallback(async () => {
+    if (sessionId === null) return
+    setLoading(true)
+    try {
+      await load(await sftpHome(sessionId))
+    } catch (e) {
+      setError(errorText(e))
+      setLoading(false)
+    }
+  }, [sessionId, load])
+
+  // A new connection (first open or a console reconnect) starts from home
+  useEffect(() => {
+    setFiles([])
+    setPath(null)
+    if (sessionId !== null) goHome()
+  }, [sessionId, goHome])
+
+  const refresh = () => path && load(path)
+
+  const upload = useCallback(
+    async (paths: string[]) => {
+      if (sessionId === null || !path || !paths.length) return
+      const label = paths.length === 1 ? `Upload ${paths[0].split(/[\\/]/).pop()}` : `Upload ${paths.length} items`
+      if (await withProgress(label, (ch) => sftpUpload(sessionId, paths, path, ch))) load(path)
+    },
+    [sessionId, path, load],
+  )
+
+  // Files dragged in from the desktop upload into the current directory
+  useEffect(() => {
+    if (!visible) return
+    const inside = (pos: { x: number; y: number }) => {
+      const rect = rootRef.current?.getBoundingClientRect()
+      const x = pos.x / window.devicePixelRatio
+      const y = pos.y / window.devicePixelRatio
+      return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+    }
+    const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === 'over') setDropping(inside(payload.position))
+      else if (payload.type === 'drop') {
+        setDropping(false)
+        if (inside(payload.position)) upload(payload.paths)
+      } else setDropping(false)
+    })
+    return () => {
+      unlisten.then((f) => f())
+    }
+  }, [visible, upload])
+
+  const pickUpload = async (directory: boolean) => {
+    const picked = await openDialog({ multiple: true, directory })
+    if (picked) upload(Array.isArray(picked) ? picked : [picked])
+  }
+
+  const download = async (file: RemoteFile) => {
+    if (sessionId === null) return
+    let local: string | null
+    if (file.is_dir) {
+      const dir = await openDialog({ directory: true, title: `Download ${file.name} into` })
+      // Keep the separator style of the picked folder (Windows or Unix)
+      const sep = typeof dir === 'string' && dir.includes('\\') ? '\\' : '/'
+      local = typeof dir === 'string' ? `${dir.replace(/[\\/]$/, '')}${sep}${file.name}` : null
+    } else {
+      local = await saveDialog({ defaultPath: file.name })
+    }
+    if (local) await withProgress(`Download ${file.name}`, (ch) => sftpDownload(sessionId, file.path, local, ch))
+  }
+
+  const act = async (run: () => Promise<void>) => {
+    try {
+      await run()
+      refresh()
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
+  const newFolder = () =>
+    setNaming({
+      title: 'New folder',
+      initial: '',
+      submit: (name) => act(() => sftpMkdir(sessionId!, joinPath(path!, name))),
+    })
+
+  const rename = (file: RemoteFile) =>
+    setNaming({
+      title: `Rename ${file.name}`,
+      initial: file.name,
+      submit: (name) => act(() => sftpRename(sessionId!, file.path, joinPath(path!, name))),
+    })
+
+  const open = (file: RemoteFile) => (file.is_dir ? load(file.path) : download(file))
+
+  if (sessionId === null) {
+    return (
+      <div className={cn('text-muted-foreground h-full items-center justify-center text-sm', visible ? 'flex' : 'hidden')}>
+        The console is not connected. Reconnect it to browse files.
+      </div>
+    )
+  }
+
+  return (
+    <div ref={rootRef} className={cn('bg-background relative h-full flex-col', visible ? 'flex' : 'hidden')}>
+      <div className="flex shrink-0 items-center gap-1 border-b p-1">
+        <ToolButton title="Up" onClick={() => path && load(parentOf(path))} disabled={!path || path === '/'}>
+          <ArrowUp />
+        </ToolButton>
+        <ToolButton title="Home" onClick={goHome}>
+          <House />
+        </ToolButton>
+        <ToolButton title="Refresh" onClick={refresh} disabled={!path}>
+          <RefreshCw />
+        </ToolButton>
+        <form
+          className="min-w-0 flex-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (pathInput.trim()) load(pathInput.trim())
+          }}
+        >
+          <input
+            value={pathInput}
+            onChange={(e) => setPathInput(e.target.value)}
+            spellCheck={false}
+            className="bg-muted/50 focus:ring-ring/50 h-7 w-full rounded px-2 font-mono text-xs outline-none focus:ring-2"
+          />
+        </form>
+        <ToolButton title="New folder" onClick={newFolder} disabled={!path}>
+          <FolderPlus />
+        </ToolButton>
+        <ToolButton title="Upload files" onClick={() => pickUpload(false)} disabled={!path}>
+          <Upload />
+        </ToolButton>
+        <ToolButton title="Upload folder" onClick={() => pickUpload(true)} disabled={!path}>
+          <FolderUp />
+        </ToolButton>
+      </div>
+
+      {error && <div className="text-destructive shrink-0 border-b px-3 py-1.5 text-xs break-all">{error}</div>}
+
+      <div className="min-h-0 flex-1 overflow-auto">
+        {!path && loading ? (
+          <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
+            <LoaderCircle className="size-4 animate-spin" /> Opening SFTP (finish logging in to the console if it asks)…
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-background text-muted-foreground sticky top-0 text-left text-xs">
+              <tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:font-medium">
+                <th>Name</th>
+                <th className="w-24 text-right">Size</th>
+                <th className="w-44">Modified</th>
+                <th className="w-28">Permissions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {files.map((f) => (
+                <ContextMenu.Root key={f.path}>
+                  <ContextMenu.Trigger asChild>
+                    <tr
+                      onClick={() => setSelected(f.path)}
+                      onContextMenu={() => setSelected(f.path)}
+                      onDoubleClick={() => open(f)}
+                      className={cn(
+                        'cursor-default select-none [&>td]:px-3 [&>td]:py-1',
+                        selected === f.path ? 'bg-accent' : 'hover:bg-accent/50',
+                      )}
+                    >
+                      <td className="flex items-center gap-2">
+                        {f.kind === 'link' ? (
+                          <Link2 className="size-4 shrink-0 text-sky-500" />
+                        ) : f.is_dir ? (
+                          <Folder className="size-4 shrink-0 text-amber-500" />
+                        ) : (
+                          <File className="text-muted-foreground size-4 shrink-0" />
+                        )}
+                        <span className="truncate">{f.name}</span>
+                      </td>
+                      <td className="text-muted-foreground text-right tabular-nums">{f.is_dir ? '' : formatSize(f.size)}</td>
+                      <td className="text-muted-foreground tabular-nums">{formatTime(f.modified)}</td>
+                      <td className="text-muted-foreground font-mono text-xs">{f.permissions}</td>
+                    </tr>
+                  </ContextMenu.Trigger>
+                  <ContextMenu.Portal>
+                    <ContextMenu.Content className="bg-popover text-popover-foreground z-50 min-w-40 rounded-md border p-1 shadow-md">
+                      {f.is_dir && (
+                        <ContextMenu.Item className={MENU_ITEM} onSelect={() => load(f.path)}>
+                          <Folder /> Open
+                        </ContextMenu.Item>
+                      )}
+                      <ContextMenu.Item className={MENU_ITEM} onSelect={() => download(f)}>
+                        <Download /> Download
+                      </ContextMenu.Item>
+                      <ContextMenu.Item className={MENU_ITEM} onSelect={() => rename(f)}>
+                        Rename…
+                      </ContextMenu.Item>
+                      <ContextMenu.Item className={MENU_ITEM} onSelect={() => writeText(f.path)}>
+                        Copy path
+                      </ContextMenu.Item>
+                      <ContextMenu.Separator className="bg-border my-1 h-px" />
+                      <ContextMenu.Item className={cn(MENU_ITEM, 'text-destructive')} onSelect={() => setDeleting(f)}>
+                        Delete…
+                      </ContextMenu.Item>
+                    </ContextMenu.Content>
+                  </ContextMenu.Portal>
+                </ContextMenu.Root>
+              ))}
+              {path && !files.length && !loading && (
+                <tr>
+                  <td colSpan={4} className="text-muted-foreground px-3 py-6 text-center">
+                    Empty folder. Drop files here to upload.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {dropping && (
+        <div className="border-primary bg-primary/5 pointer-events-none absolute inset-1 flex items-center justify-center rounded-md border-2 border-dashed text-sm font-medium">
+          Drop to upload to {path}
+        </div>
+      )}
+
+      {naming && (
+        <NameDialog
+          title={naming.title}
+          initial={naming.initial}
+          onClose={() => setNaming(null)}
+          onSubmit={(name) => {
+            naming.submit(name)
+            setNaming(null)
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!deleting}
+        title={`Delete ${deleting?.is_dir ? 'folder' : 'file'}`}
+        message={deleting?.is_dir ? `Delete ${deleting.path} and everything in it?` : `Delete ${deleting?.path}?`}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          const target = deleting!
+          setDeleting(null)
+          act(() => sftpRemove(sessionId, target.path))
+        }}
+      />
+    </div>
+  )
+}

@@ -10,7 +10,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::keys;
-use crate::terminal::is_safe_alias;
+use crate::shell::is_safe_alias;
 
 const ASKPASS_FLAG: &str = "SSH_GUI_ASKPASS";
 const PASSWORD_VAR: &str = "SSH_GUI_PASSWORD";
