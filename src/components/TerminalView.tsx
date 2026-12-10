@@ -64,6 +64,8 @@ export const currentTheme = () => (document.documentElement.classList.contains('
 interface Props {
   alias: string
   visible: boolean
+  /** Directory to `cd` into once the shell starts (first connection only) */
+  cwd?: string
   /** Wait until first shown before connecting (consoles restored at startup) */
   lazy?: boolean
   /** Reports the backend session id while connected, `null` once it ends */
@@ -73,7 +75,7 @@ interface Props {
 }
 
 /** One xterm.js terminal bound to a built-in SSH session; after the shell ends, Enter reconnects */
-export default function TerminalView({ alias, visible, lazy, onSessionChange, onTerminal }: Props) {
+export default function TerminalView({ alias, visible, cwd, lazy, onSessionChange, onTerminal }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   /** Pending first connect of a lazy terminal */
   const startRef = useRef<(() => void) | null>(null)
@@ -103,6 +105,7 @@ export default function TerminalView({ alias, visible, lazy, onSessionChange, on
     terminalRef.current?.(term)
 
     let id: number | null = null
+    let startDir = cwd
     let ended = false
     let disposed = false
 
@@ -134,7 +137,10 @@ export default function TerminalView({ alias, visible, lazy, onSessionChange, on
         const status = code === null ? '' : ` (exit code ${code})`
         term.write(`\r\n\x1b[2m[Connection closed${status}. Press Enter to reconnect]\x1b[0m\r\n`)
       }
-      shellOpen(alias, term.cols, term.rows, onData, onExit)
+      const dir = startDir
+      // Reconnects start in the home directory, like a fresh login
+      startDir = undefined
+      shellOpen(alias, term.cols, term.rows, onData, onExit, dir)
         .then((sid) => {
           // Unmounted while opening (or StrictMode's dev re-mount): drop the session
           if (disposed) shellClose(sid)

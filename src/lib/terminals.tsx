@@ -5,6 +5,8 @@ export interface TerminalTab {
   alias: string
   /** User-given console name; unnamed consoles are numbered per connection */
   name?: string
+  /** Directory the console starts in (not restored) */
+  cwd?: string
   /** Shared with Claude through the bridge (never restored: sharing is a per-run choice) */
   shared?: boolean
   /** Restored from the last run: connects when first shown rather than at once */
@@ -27,8 +29,8 @@ interface TerminalsState {
   setPanelOpen: (open: boolean) => void
   panelHeight: number
   setPanelHeight: (height: number) => void
-  /** Start a new console for `alias` */
-  open: (alias: string) => void
+  /** Start a new console for `alias`, optionally in directory `cwd` */
+  open: (alias: string, cwd?: string) => void
   /** Show the SFTP browser running over console `via` */
   openFiles: (via: number) => void
   close: (key: number) => void
@@ -103,9 +105,9 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
     }
   }, [tabs])
 
-  const open = useCallback((alias: string) => {
+  const open = useCallback((alias: string, cwd?: string) => {
     const key = nextKey++
-    setTabs((t) => [...t, { key, alias, kind: 'shell', alive: true, sessionId: null }])
+    setTabs((t) => [...t, { key, alias, cwd, kind: 'shell', alive: true, sessionId: null }])
     setActive(key)
     setPanelOpen(true)
   }, [])

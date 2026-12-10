@@ -522,7 +522,12 @@ async fn connect(term: &Arc<Term>, hops: &[Hop]) -> Result<Vec<Handle<Client>>, 
     Ok(handles)
 }
 
-async fn run_shell(term: &Term, handle: &Handle<Client>) -> Result<Option<u32>, String> {
+/// `dir` quoted for a POSIX shell
+fn shell_quote(dir: &str) -> String {
+    format!("'{}'", dir.replace('\'', "'\\''"))
+}
+
+async fn run_shell(term: &Term, handle: &Handle<Client>, cwd: Option<&str>) -> Result<Option<u32>, String> {
     let mut channel = handle.channel_open_session().await.map_err(|e| e.to_string())?;
     let (cols, rows) = *term.size.lock().unwrap();
     channel
@@ -530,6 +535,11 @@ async fn run_shell(term: &Term, handle: &Handle<Client>) -> Result<Option<u32>, 
         .await
         .map_err(|e| e.to_string())?;
     channel.request_shell(false).await.map_err(|e| e.to_string())?;
+    // Typed once the shell runs, so login prompts never see it
+    if let Some(dir) = cwd {
+        let cd = format!("cd -- {}\r", shell_quote(dir));
+        channel.data_bytes(cd.into_bytes()).await.map_err(|e| e.to_string())?;
+    }
 
     let mut rx = term.rx.lock().await;
     let mut exit_status = None;
@@ -554,13 +564,13 @@ async fn run_shell(term: &Term, handle: &Handle<Client>) -> Result<Option<u32>, 
 
 /// Run a session; once authenticated the target connection is published on
 /// `connected` so SFTP can open channels on it
-async fn session(alias: String, term: Arc<Term>, connected: Connected) -> Result<Option<u32>, String> {
+async fn session(alias: String, term: Arc<Term>, connected: Connected, cwd: Option<String>) -> Result<Option<u32>, String> {
     let hops = plan(&alias)?;
     // Jump host connections must outlive the target, which is tunnelled through them
     let mut jumps = connect(&term, &hops).await?;
     let target = Arc::new(jumps.pop().expect("at least the target hop"));
     let _ = connected.send(Some(target.clone()));
-    let status = run_shell(&term, &target).await;
+    let status = run_shell(&term, &target, cwd.as_deref()).await;
     let _ = connected.send(None);
     for handle in std::iter::once(target.as_ref()).chain(jumps.iter().rev()) {
         let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
@@ -578,6 +588,7 @@ pub async fn shell_open(
     rows: u32,
     on_data: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
+    cwd: Option<String>,
 ) -> Result<u32, String> {
     if !is_safe_alias(&alias) {
         return Err(format!("Cannot connect to \"{alias}\": only plain aliases are supported"));
@@ -592,7 +603,7 @@ pub async fn shell_open(
     let term = Arc::new(Term { out: Box::new(out), rx: tokio::sync::Mutex::new(rx), size: Mutex::new((cols, rows)) });
     let entries = sessions.entries.clone();
     tauri::async_runtime::spawn(async move {
-        let status = match session(alias, term.clone(), connected).await {
+        let status = match session(alias, term.clone(), connected, cwd).await {
             Ok(status) => status,
             Err(e) => {
                 term.error(&e);
@@ -633,6 +644,12 @@ mod tests {
     }
 
     #[test]
+    fn quotes_directories_for_the_shell() {
+        assert_eq!(shell_quote("/var/lib/mysql"), "'/var/lib/mysql'");
+        assert_eq!(shell_quote("/tmp/it's here"), "'/tmp/it'\\''s here'");
+    }
+
+    #[test]
     fn host_label_brackets_non_default_ports() {
         assert_eq!(host_label("10.0.0.1", 22), "10.0.0.1");
         assert_eq!(host_label("10.0.0.1", 2222), "[10.0.0.1]:2222");
@@ -654,7 +671,7 @@ mod tests {
         let _ = tx.send(Cmd::Input(b"no\r".to_vec()));
         let _ = tx.send(Cmd::Input(b"\x03".to_vec()));
         let _ = tx.send(Cmd::Close);
-        let result = session("localhost".into(), term, watch::channel(None).0).await;
+        let result = session("localhost".into(), term, watch::channel(None).0, None).await;
         let text = String::from_utf8_lossy(&output.lock().unwrap()).to_string();
         println!("result: {result:?}\n--- terminal ---\n{text}");
         assert!(

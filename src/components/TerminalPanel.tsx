@@ -466,7 +466,7 @@ function SessionTree({ hosts, onCollapse }: { hosts?: HostEntry[]; onCollapse: (
  * is collapsed so sessions keep running.
  */
 export function TerminalPanel() {
-  const { tabs, active, update, panelOpen, panelHeight, setPanelHeight, setShared } = useTerminals()
+  const { tabs, active, update, open, panelOpen, panelHeight, setPanelHeight, setShared } = useTerminals()
   const { data: hosts } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
   const { data: bridge } = useBridgeStatus()
   const [treeCollapsed, setTreeCollapsed] = useTreeCollapsed()
@@ -542,6 +542,7 @@ export function TerminalPanel() {
               </button>
               <TerminalView
                 alias={tab.alias}
+                cwd={tab.cwd}
                 lazy={tab.restored}
                 onTerminal={(term) => (term ? xterms.set(tab.key, term) : xterms.delete(tab.key))}
                 visible={panelOpen && tab.key === active}
@@ -552,6 +553,7 @@ export function TerminalPanel() {
             <SftpBrowser
               key={tab.key}
               sessionId={tabs.find((t) => t.key === tab.via)?.sessionId ?? null}
+              onOpenTerminal={(dir) => open(tab.alias, dir)}
               visible={panelOpen && tab.key === active}
             />
           ),

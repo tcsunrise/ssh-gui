@@ -73,7 +73,8 @@ export const shellOpen = (
   rows: number,
   onData: Channel<ArrayBuffer | number[]>,
   onExit: Channel<number | null>,
-) => invoke<number>('shell_open', { alias, cols, rows, onData, onExit })
+  cwd?: string,
+) => invoke<number>('shell_open', { alias, cols, rows, onData, onExit, cwd: cwd ?? null })
 export const shellWrite = (id: number, data: string) => invoke<void>('shell_write', { id, data })
 export const shellResize = (id: number, cols: number, rows: number) => invoke<void>('shell_resize', { id, cols, rows })
 export const shellClose = (id: number) => invoke<void>('shell_close', { id })

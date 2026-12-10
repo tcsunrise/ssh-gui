@@ -9,9 +9,11 @@ interface Props {
   onCancel: () => void
   /** Defaults to "Delete" */
   confirmLabel?: string
+  /** Red confirm button (default), for actions that destroy something */
+  destructive?: boolean
 }
 
-export default function ConfirmDialog({ open, title, message, onConfirm, onCancel, confirmLabel = 'Delete' }: Props) {
+export default function ConfirmDialog({ open, title, message, onConfirm, onCancel, confirmLabel = 'Delete', destructive = true }: Props) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
       <DialogContent className="sm:max-w-md">
@@ -21,7 +23,7 @@ export default function ConfirmDialog({ open, title, message, onConfirm, onCance
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>Cancel</Button>
-          <Button variant="destructive" onClick={onConfirm}>{confirmLabel}</Button>
+          <Button variant={destructive ? 'destructive' : 'default'} onClick={onConfirm}>{confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
