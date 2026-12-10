@@ -105,3 +105,22 @@ export const sftpDownload = (id: number, remote: string, local: string, onProgre
   invoke<void>('sftp_download', { id, remote, local, onProgress })
 export const sftpUpload = (id: number, local: string[], remoteDir: string, onProgress: Channel<TransferProgress>) =>
   invoke<void>('sftp_upload', { id, local, remoteDir, onProgress })
+
+/** Claude bridge: the local MCP server that lets an agent use shared consoles */
+export interface BridgeStatus {
+  enabled: boolean
+  port: number
+  auto_share: boolean
+  token: string
+  url: string
+  config_path: string
+  running: boolean
+  error: string | null
+}
+
+export const bridgeStatus = () => invoke<BridgeStatus>('bridge_status')
+export const bridgeUpdate = (enabled: boolean, port: number, autoShare: boolean) =>
+  invoke<BridgeStatus>('bridge_update', { enabled, port, autoShare })
+export const bridgeRegenerateToken = () => invoke<BridgeStatus>('bridge_regenerate_token')
+export const bridgeRespond = (id: number, text: string, isError: boolean) =>
+  invoke<void>('bridge_respond', { id, text, isError })

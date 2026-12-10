@@ -1,6 +1,8 @@
 // Hide the console window in release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bridge;
+mod config;
 mod deploy;
 mod files;
 mod keys;
@@ -19,7 +21,9 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(shell::Sessions::default())
+        .manage(bridge::Bridge::default())
         .setup(|app| {
+            bridge::init(app.handle());
             // The frontend shows the window after its first paint; this is a
             // fallback so the window never stays hidden if that fails
             if let Some(window) = app.get_webview_window("main") {
@@ -55,6 +59,10 @@ fn main() {
             files::read_ssh_file,
             files::reveal_ssh_file,
             deploy::deploy_key,
+            bridge::bridge_status,
+            bridge::bridge_update,
+            bridge::bridge_regenerate_token,
+            bridge::bridge_respond,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

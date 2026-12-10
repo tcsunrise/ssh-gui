@@ -59,22 +59,30 @@ const DARK_THEME = {
   brightWhite: '#ffffff',
 }
 
-const currentTheme = () => (document.documentElement.classList.contains('dark') ? DARK_THEME : LIGHT_THEME)
+export const currentTheme = () => (document.documentElement.classList.contains('dark') ? DARK_THEME : LIGHT_THEME)
 
 interface Props {
   alias: string
   visible: boolean
+  /** Wait until first shown before connecting (consoles restored at startup) */
+  lazy?: boolean
   /** Reports the backend session id while connected, `null` once it ends */
   onSessionChange: (sessionId: number | null) => void
+  /** Hands out the xterm instance (for screenshots), `null` once disposed */
+  onTerminal?: (term: Terminal | null) => void
 }
 
 /** One xterm.js terminal bound to a built-in SSH session; after the shell ends, Enter reconnects */
-export default function TerminalView({ alias, visible, onSessionChange }: Props) {
+export default function TerminalView({ alias, visible, lazy, onSessionChange, onTerminal }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  /** Pending first connect of a lazy terminal */
+  const startRef = useRef<(() => void) | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const sessionRef = useRef(onSessionChange)
   sessionRef.current = onSessionChange
+  const terminalRef = useRef(onTerminal)
+  terminalRef.current = onTerminal
 
   useEffect(() => {
     const term = new Terminal({
@@ -92,6 +100,7 @@ export default function TerminalView({ alias, visible, onSessionChange }: Props)
     term.open(ref.current!)
     termRef.current = term
     fitRef.current = fit
+    terminalRef.current?.(term)
 
     let id: number | null = null
     let ended = false
@@ -175,15 +184,18 @@ export default function TerminalView({ alias, visible, onSessionChange }: Props)
     observer.observe(ref.current!)
     if (ref.current!.offsetWidth) fit.fit()
 
-    connect()
+    if (lazy) startRef.current = connect
+    else connect()
 
     const el = ref.current!
     return () => {
       disposed = true
+      startRef.current = null
       observer.disconnect()
       themeObserver.disconnect()
       el.removeEventListener('contextmenu', onContextMenu)
       if (id !== null) shellClose(id)
+      terminalRef.current?.(null)
       term.dispose()
       termRef.current = null
     }
@@ -193,6 +205,9 @@ export default function TerminalView({ alias, visible, onSessionChange }: Props)
     if (!visible) return
     if (ref.current?.offsetWidth) fitRef.current?.fit()
     termRef.current?.focus()
+    const start = startRef.current
+    startRef.current = null
+    start?.()
   }, [visible])
 
   return <div ref={ref} className="size-full" style={{ display: visible ? undefined : 'none' }} />

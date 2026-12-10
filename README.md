@@ -1,6 +1,6 @@
 # SSH GUI
 
-A desktop app for managing `~/.ssh/config`, SSH keys and `known_hosts`, with a built-in SSH terminal and SFTP file browser. Built with Tauri 2, React and shadcn/ui.
+A desktop app for managing `~/.ssh/config`, SSH keys and `known_hosts`, with a built-in SSH terminal and SFTP file browser. Consoles can be shared with Claude Code through a local MCP server (Settings → Claude). Built with Tauri 2, React and shadcn/ui.
 
 ## Prerequisites
 

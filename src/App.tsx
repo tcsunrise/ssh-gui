@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
-import { EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Terminal } from 'lucide-react'
+import { EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal } from 'lucide-react'
 import { Switch } from '@/components/ui/form'
+import SettingsDialog from '@/components/SettingsDialog'
 import { TerminalBar, TerminalPanel } from '@/components/TerminalPanel'
 import HostsPage from '@/pages/HostsPage'
 import KeysPage from '@/pages/KeysPage'
@@ -131,6 +132,25 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
   )
 }
 
+/** Menu strip along the top of the window, under the title bar */
+function MenuBar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => void }) {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  return (
+    <div className="bg-sidebar flex h-8 shrink-0 items-center gap-0.5 border-b px-2">
+      <button
+        onClick={() => setSettingsOpen(true)}
+        className={cn(
+          'flex items-center gap-1.5 rounded px-2 py-0.5 text-xs transition-colors [&_svg]:size-3.5',
+          settingsOpen ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+        )}
+      >
+        <Settings /> Settings
+      </button>
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} dark={dark} setDark={setDark} />
+    </div>
+  )
+}
+
 export default function App() {
   const [dark, setDark] = useDarkMode()
 
@@ -139,20 +159,23 @@ export default function App() {
       <PrivacyProvider>
         <HashRouter>
           <TerminalsProvider>
-            <div className="flex h-full">
-              <Sidebar dark={dark} setDark={setDark} />
-              {/* Page on top, terminal panel docked below it, status bar at the bottom */}
-              <div className="flex min-w-0 flex-1 flex-col">
-                <main className="min-h-0 flex-1 overflow-auto p-8">
-                  <Routes>
-                    <Route path="/" element={<HostsPage />} />
-                    <Route path="/keys" element={<KeysPage />} />
-                    <Route path="/known-hosts" element={<KnownHostsPage />} />
-                    <Route path="/files" element={<FilesPage />} />
-                  </Routes>
-                </main>
-                <TerminalPanel />
-                <TerminalBar />
+            <div className="flex h-full flex-col">
+              <MenuBar dark={dark} setDark={setDark} />
+              <div className="flex min-h-0 flex-1">
+                <Sidebar dark={dark} setDark={setDark} />
+                {/* Page on top, terminal panel docked below it, status bar at the bottom */}
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <main className="min-h-0 flex-1 overflow-auto p-8">
+                    <Routes>
+                      <Route path="/" element={<HostsPage />} />
+                      <Route path="/keys" element={<KeysPage />} />
+                      <Route path="/known-hosts" element={<KnownHostsPage />} />
+                      <Route path="/files" element={<FilesPage />} />
+                    </Routes>
+                  </main>
+                  <TerminalPanel />
+                  <TerminalBar />
+                </div>
               </div>
             </div>
           </TerminalsProvider>

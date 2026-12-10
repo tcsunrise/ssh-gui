@@ -3,6 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 export interface TerminalTab {
   key: number
   alias: string
+  /** User-given console name; unnamed consoles are numbered per connection */
+  name?: string
+  /** Shared with Claude through the bridge (never restored: sharing is a per-run choice) */
+  shared?: boolean
+  /** Restored from the last run: connects when first shown rather than at once */
+  restored?: boolean
   /** A console, or the SFTP browser of the console `via` */
   kind: 'shell' | 'sftp'
   via?: number
@@ -28,14 +34,43 @@ interface TerminalsState {
   close: (key: number) => void
   closeAll: () => void
   update: (key: number, patch: Partial<Pick<TerminalTab, 'alive' | 'sessionId'>>) => void
+  /** Rename a console; an empty name restores the default */
+  rename: (key: number, name: string) => void
+  setShared: (key: number, shared: boolean) => void
 }
 
 const TerminalsContext = createContext<TerminalsState | null>(null)
 
 const HEIGHT_KEY = 'terminalHeight'
+const SESSIONS_KEY = 'terminalSessions'
 const DEFAULT_HEIGHT = 320
 
 let nextKey = 1
+
+/** What survives a restart: the open consoles and their names */
+interface SavedSession {
+  alias: string
+  name?: string
+}
+
+function savedSessions(): TerminalTab[] {
+  try {
+    const saved: SavedSession[] = JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? '[]')
+    return saved
+      .filter((s) => typeof s?.alias === 'string')
+      .map((s) => ({
+        key: nextKey++,
+        alias: s.alias,
+        name: typeof s.name === 'string' && s.name ? s.name : undefined,
+        restored: true,
+        kind: 'shell',
+        alive: false,
+        sessionId: null,
+      }))
+  } catch {
+    return []
+  }
+}
 
 function savedHeight() {
   try {
@@ -46,8 +81,8 @@ function savedHeight() {
 }
 
 export function TerminalsProvider({ children }: { children: ReactNode }) {
-  const [tabs, setTabs] = useState<TerminalTab[]>([])
-  const [active, setActive] = useState<number | null>(null)
+  const [tabs, setTabs] = useState<TerminalTab[]>(savedSessions)
+  const [active, setActive] = useState<number | null>(() => tabs[0]?.key ?? null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelHeight, setPanelHeight] = useState(savedHeight)
 
@@ -58,6 +93,15 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
       // storage unavailable; the height just won't persist
     }
   }, [panelHeight])
+
+  useEffect(() => {
+    const saved: SavedSession[] = tabs.filter((t) => t.kind === 'shell').map(({ alias, name }) => ({ alias, name }))
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(saved))
+    } catch {
+      // storage unavailable; sessions just won't be restored
+    }
+  }, [tabs])
 
   const open = useCallback((alias: string) => {
     const key = nextKey++
@@ -103,6 +147,15 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
     setTabs((t) => t.map((tab) => (tab.key === key ? { ...tab, ...patch } : tab)))
   }, [])
 
+  const rename = useCallback((key: number, name: string) => {
+    const trimmed = name.trim()
+    setTabs((t) => t.map((tab) => (tab.key === key ? { ...tab, name: trimmed || undefined } : tab)))
+  }, [])
+
+  const setShared = useCallback((key: number, shared: boolean) => {
+    setTabs((t) => t.map((tab) => (tab.key === key ? { ...tab, shared } : tab)))
+  }, [])
+
   return (
     <TerminalsContext.Provider
       value={{
@@ -118,6 +171,8 @@ export function TerminalsProvider({ children }: { children: ReactNode }) {
         close,
         closeAll,
         update,
+        rename,
+        setShared,
       }}
     >
       {children}
