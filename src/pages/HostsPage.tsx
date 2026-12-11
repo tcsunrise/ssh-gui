@@ -15,6 +15,8 @@ import { deleteHost, importHosts, listHosts, saveHost, type HostEntry } from '@/
 import { cn, errorText } from '@/lib/utils'
 import { useIpMask } from '@/lib/privacy'
 import { useTerminals } from '@/lib/terminals'
+import { useVms, vmForHost, VmBadge } from '@/lib/vbox'
+import { SyncVmsButton } from '@/components/SyncVmsDialog'
 
 const UNGROUPED = 'Ungrouped'
 const COLLAPSED_KEY = 'hosts:collapsed'
@@ -118,6 +120,7 @@ export default function HostsPage() {
   })
 
   const { open: openSession } = useTerminals()
+  const { data: vms } = useVms().vms
 
   const q = query.trim().toLowerCase()
   const filtered = (hosts ?? []).filter((h) =>
@@ -146,11 +149,17 @@ export default function HostsPage() {
     </>
   )
 
+  const vmBadge = (h: HostEntry, className?: string) => {
+    const vm = vmForHost(h, hosts, vms)
+    return vm && <VmBadge vm={vm} className={className} />
+  }
+
   const empty = q ? 'No matching hosts' : 'No hosts configured yet'
 
   return (
     <>
       <PageHeader title="SSH Hosts">
+        <SyncVmsButton />
         <Button variant="outline" onClick={() => refetch()}>
           <RefreshCw /> Refresh
         </Button>
@@ -192,7 +201,10 @@ export default function HostsPage() {
                     {s.hosts.map((h) => (
                       <Card key={h.name} className="flex-row items-center gap-2 py-3 pr-2">
                         <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium">{h.name}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-medium">{h.name}</span>
+                            {vmBadge(h)}
+                          </div>
                           <div className="text-muted-foreground truncate font-mono text-xs">
                             {h.user ? `${h.user}@` : ''}
                             {mask(h.hostname ?? h.name)}
@@ -235,6 +247,7 @@ export default function HostsPage() {
                     <TableRow key={h.name}>
                       <TableCell className={cn(grouped && 'pl-8')}>
                         <span className="font-medium">{h.name}</span>
+                        {vmBadge(h, 'ml-2')}
                         {h.proxy_jump && <Badge className="ml-2">via {mask(h.proxy_jump)}</Badge>}
                       </TableCell>
                       <TableCell>{h.hostname ? mask(h.hostname) : '-'}</TableCell>

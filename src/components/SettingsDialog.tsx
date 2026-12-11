@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { toast } from 'sonner'
-import { Bot, Copy, Eye, EyeOff, Palette, RefreshCw } from 'lucide-react'
+import { Bot, Box, Copy, Eye, EyeOff, Palette, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/display'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input, Switch } from '@/components/ui/form'
 import ConfirmDialog from '@/components/ConfirmDialog'
-import { bridgeRegenerateToken, bridgeUpdate, type BridgeStatus } from '@/api'
+import { bridgeRegenerateToken, bridgeUpdate, vboxSetPath, vboxStatus, type BridgeStatus } from '@/api'
 import { useBridgeStatus } from '@/lib/bridge'
 import { usePrivacy } from '@/lib/privacy'
 import { cn, errorText } from '@/lib/utils'
@@ -158,6 +158,47 @@ function BridgeSettings({ status }: { status: BridgeStatus }) {
   )
 }
 
+function VirtualBoxSettings() {
+  const queryClient = useQueryClient()
+  const { data: status } = useQuery({ queryKey: ['vboxStatus'], queryFn: vboxStatus })
+  const [path, setPath] = useState<string | null>(null)
+  const value = path ?? status?.custom_path ?? ''
+  const save = useMutation({
+    mutationFn: (p: string | null) => vboxSetPath(p),
+    onSuccess: () => {
+      setPath(null)
+      queryClient.invalidateQueries({ queryKey: ['vboxStatus'] })
+      queryClient.invalidateQueries({ queryKey: ['vms'] })
+    },
+    onError: (e) => toast.error(errorText(e)),
+  })
+  if (!status) return null
+  return (
+    <div>
+      <Row
+        title="VBoxManage"
+        hint={status.available ? `VirtualBox ${status.version} at ${status.path}` : (status.error ?? `Not found at ${status.path}`)}
+      >
+        <Badge className={status.available ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-destructive/15 text-destructive'}>
+          {status.available ? 'Found' : 'Not found'}
+        </Badge>
+      </Row>
+      <Row title="Custom path" hint="Leave empty to detect VBoxManage automatically.">
+        <Input
+          value={value}
+          placeholder="C:\Program Files\Oracle\VirtualBox\VBoxManage.exe"
+          onChange={(e) => setPath(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && save.mutate(value || null)}
+          className="h-7 w-72 px-2 font-mono text-xs"
+        />
+        <Button variant="outline" size="sm" disabled={path === null || save.isPending} onClick={() => save.mutate(value || null)}>
+          Apply
+        </Button>
+      </Row>
+    </div>
+  )
+}
+
 function ClaudeSettings() {
   const { data: status, error } = useBridgeStatus()
   if (error) return <p className="text-destructive text-sm">{errorText(error)}</p>
@@ -181,6 +222,7 @@ function AppearanceSettings({ dark, setDark }: { dark: boolean; setDark: (v: boo
 const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: Palette, description: 'How SSH GUI looks.' },
   { id: 'claude', label: 'Claude', icon: Bot, description: 'Let Claude Code work in the consoles you share.' },
+  { id: 'virtualbox', label: 'VirtualBox', icon: Box, description: 'Manage local VirtualBox VMs through VBoxManage.' },
 ] as const
 
 type SectionId = (typeof SECTIONS)[number]['id']
@@ -217,6 +259,7 @@ export default function SettingsDialog(props: {
           <DialogDescription className="mb-6">{current.description}</DialogDescription>
           {section === 'appearance' && <AppearanceSettings dark={props.dark} setDark={props.setDark} />}
           {section === 'claude' && <ClaudeSettings />}
+          {section === 'virtualbox' && <VirtualBoxSettings />}
         </div>
       </DialogContent>
     </Dialog>

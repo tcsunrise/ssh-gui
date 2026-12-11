@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
-import { EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal } from 'lucide-react'
+import { Box, EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal } from 'lucide-react'
 import { Switch } from '@/components/ui/form'
 import SettingsDialog from '@/components/SettingsDialog'
 import { TerminalBar, TerminalPanel } from '@/components/TerminalPanel'
@@ -10,6 +10,7 @@ import HostsPage from '@/pages/HostsPage'
 import KeysPage from '@/pages/KeysPage'
 import KnownHostsPage from '@/pages/KnownHostsPage'
 import FilesPage from '@/pages/FilesPage'
+import VirtualBoxPage from '@/pages/VirtualBoxPage'
 import { cn } from '@/lib/utils'
 import { PrivacyProvider, usePrivacy } from '@/lib/privacy'
 import { TerminalsProvider } from '@/lib/terminals'
@@ -23,6 +24,7 @@ const NAV = [
   { to: '/keys', label: 'Keys', icon: KeyRound },
   { to: '/known-hosts', label: 'Known Hosts', icon: ShieldCheck },
   { to: '/files', label: 'Local Files', icon: FileText },
+  { to: '/virtualbox', label: 'VirtualBox', icon: Box },
 ]
 
 /** A boolean preference kept in localStorage */
@@ -171,6 +173,7 @@ export default function App() {
                       <Route path="/keys" element={<KeysPage />} />
                       <Route path="/known-hosts" element={<KnownHostsPage />} />
                       <Route path="/files" element={<FilesPage />} />
+                      <Route path="/virtualbox" element={<VirtualBoxPage />} />
                     </Routes>
                   </main>
                   <TerminalPanel />

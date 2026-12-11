@@ -10,6 +10,7 @@ mod known_hosts;
 mod sftp;
 mod shell;
 mod ssh_config;
+mod vbox;
 
 use std::time::Duration;
 use tauri::Manager;
@@ -63,6 +64,20 @@ fn main() {
             bridge::bridge_update,
             bridge::bridge_regenerate_token,
             bridge::bridge_respond,
+            vbox::vbox_status,
+            vbox::vbox_set_path,
+            vbox::vbox_list,
+            vbox::vbox_power,
+            vbox::vbox_set_link,
+            vbox::wait_tcp,
+            vbox::vbox_details,
+            vbox::vbox_modify,
+            vbox::vbox_snapshots,
+            vbox::vbox_snapshot_take,
+            vbox::vbox_snapshot_restore,
+            vbox::vbox_snapshot_delete,
+            vbox::vbox_screenshot,
+            vbox::vbox_find_ip,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

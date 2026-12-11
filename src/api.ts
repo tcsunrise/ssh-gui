@@ -125,3 +125,82 @@ export const bridgeUpdate = (enabled: boolean, port: number, autoShare: boolean)
 export const bridgeRegenerateToken = () => invoke<BridgeStatus>('bridge_regenerate_token')
 export const bridgeRespond = (id: number, text: string, isError: boolean) =>
   invoke<void>('bridge_respond', { id, text, isError })
+
+/** VirtualBox, through VBoxManage */
+export interface VboxStatus {
+  available: boolean
+  version: string | null
+  path: string
+  custom_path: string | null
+  error: string | null
+}
+
+export interface VmInfo {
+  id: string
+  name: string
+  group: string
+  os: string
+  memory_mb: number
+  cpus: number
+  state: string
+  state_since: string
+  description: string
+  ips: { address: string; source: 'guest' | 'arp' | 'description' }[]
+  link: string | null
+}
+
+export type VmAction = 'start_headless' | 'start_gui' | 'acpi_shutdown' | 'poweroff' | 'savestate' | 'pause' | 'resume' | 'reset'
+
+export const vboxStatus = () => invoke<VboxStatus>('vbox_status')
+export const vboxSetPath = (path: string | null) => invoke<void>('vbox_set_path', { path })
+export const vboxList = () => invoke<VmInfo[]>('vbox_list')
+export const vboxPower = (id: string, action: VmAction) => invoke<void>('vbox_power', { id, action })
+export const vboxSetLink = (id: string, alias: string | null) => invoke<void>('vbox_set_link', { id, alias })
+/** Resolves once the host's SSH port accepts connections */
+export const waitTcp = (alias: string, secs: number) => invoke<void>('wait_tcp', { alias, secs })
+
+export interface VmNic {
+  slot: number
+  kind: string
+  attachment: string | null
+  mac: string
+  connected: boolean
+}
+
+export interface VmDisk {
+  controller: string
+  slot: string
+  path: string
+  optical: boolean
+}
+
+export interface VmDetails {
+  os: string
+  cpus: number
+  memory_mb: number
+  description: string
+  state: string
+  nics: VmNic[]
+  disks: VmDisk[]
+}
+
+export interface VmSnapshot {
+  uuid: string
+  name: string
+  description: string
+  depth: number
+  current: boolean
+}
+
+export const vboxDetails = (id: string) => invoke<VmDetails>('vbox_details', { id })
+export const vboxModify = (id: string, cpus: number, memoryMb: number, description: string) =>
+  invoke<void>('vbox_modify', { id, cpus, memoryMb, description })
+export const vboxSnapshots = (id: string) => invoke<VmSnapshot[]>('vbox_snapshots', { id })
+export const vboxSnapshotTake = (id: string, name: string, description: string) =>
+  invoke<void>('vbox_snapshot_take', { id, name, description })
+export const vboxSnapshotRestore = (id: string, snapshot: string) => invoke<void>('vbox_snapshot_restore', { id, snapshot })
+export const vboxSnapshotDelete = (id: string, snapshot: string) => invoke<void>('vbox_snapshot_delete', { id, snapshot })
+/** Sweeps the VM's host-only network so its IP shows up in the ARP table; returns the IPs found */
+export const vboxFindIp = (id: string) => invoke<string[]>('vbox_find_ip', { id })
+/** PNG of the running VM's screen */
+export const vboxScreenshot = (id: string) => invoke<ArrayBuffer>('vbox_screenshot', { id })
