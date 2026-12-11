@@ -176,6 +176,8 @@ export interface VmDisk {
 
 export interface VmDetails {
   os: string
+  /** VirtualBox group, e.g. `/MySQL`; `/` when ungrouped */
+  group: string
   cpus: number
   memory_mb: number
   description: string
@@ -193,8 +195,8 @@ export interface VmSnapshot {
 }
 
 export const vboxDetails = (id: string) => invoke<VmDetails>('vbox_details', { id })
-export const vboxModify = (id: string, cpus: number, memoryMb: number, description: string) =>
-  invoke<void>('vbox_modify', { id, cpus, memoryMb, description })
+export const vboxModify = (id: string, cpus: number, memoryMb: number, description: string, group: string) =>
+  invoke<void>('vbox_modify', { id, cpus, memoryMb, description, group })
 export const vboxSnapshots = (id: string) => invoke<VmSnapshot[]>('vbox_snapshots', { id })
 export const vboxSnapshotTake = (id: string, name: string, description: string) =>
   invoke<void>('vbox_snapshot_take', { id, name, description })
@@ -204,3 +206,28 @@ export const vboxSnapshotDelete = (id: string, snapshot: string) => invoke<void>
 export const vboxFindIp = (id: string) => invoke<string[]>('vbox_find_ip', { id })
 /** PNG of the running VM's screen */
 export const vboxScreenshot = (id: string) => invoke<ArrayBuffer>('vbox_screenshot', { id })
+
+export interface IpSuggestion {
+  ip: string | null
+  prefix: number
+  network: string
+  used: string[]
+}
+
+export interface CloneRequest {
+  source: string
+  name: string
+  linked: boolean
+  ip: string
+  prefix: number
+  hostname: string
+  regen_machine_id: boolean
+  /** SSH host of the source VM, used to log in to the clone */
+  login: string
+}
+
+/** Scans the VM's host-only network and suggests a free address for a clone */
+export const vboxSuggestIp = (id: string) => invoke<IpSuggestion>('vbox_suggest_ip', { id })
+/** Clones a VM and moves the clone to its own host-only address; progress lines arrive on `onProgress` */
+export const vboxClone = (request: CloneRequest, onProgress: Channel<string>) =>
+  invoke<{ id: string; name: string }>('vbox_clone', { request, onProgress })

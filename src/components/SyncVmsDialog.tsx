@@ -5,10 +5,10 @@ import { Box } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, Input } from '@/components/ui/form'
-import { GroupInput, KeyPathInput } from '@/components/pickers'
+import { KeyPathInput } from '@/components/pickers'
 import { listHosts, saveHost, vboxSetLink, type VmInfo } from '@/api'
 import { useIpMask } from '@/lib/privacy'
-import { unsyncedVms, useVms, vmAlias } from '@/lib/vbox'
+import { unsyncedVms, useVms, vmAlias, vmGroupName } from '@/lib/vbox'
 import { cn, errorText } from '@/lib/utils'
 
 const checkbox = 'accent-primary size-4 cursor-pointer'
@@ -28,7 +28,7 @@ function SyncVmsDialog({ vms, onClose }: { vms: VmInfo[]; onClose: () => void })
   const { mask, maskInput } = useIpMask()
   const { data: hosts } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
   const [rows, setRows] = useState<Row[]>([])
-  const [common, setCommon] = useState({ user: '', identity: '', group: 'VirtualBox' })
+  const [common, setCommon] = useState({ user: '', identity: '' })
 
   useEffect(() => {
     const taken = (hosts ?? []).map((h) => h.name)
@@ -62,7 +62,7 @@ function SyncVmsDialog({ vms, onClose }: { vms: VmInfo[]; onClose: () => void })
           hostname: r.ip,
           user: common.user.trim() || undefined,
           identity_file: common.identity.trim() || undefined,
-          group: common.group.trim() || undefined,
+          group: vmGroupName(r.vm),
           extra: [],
         })
         await vboxSetLink(r.vm.id, r.alias)
@@ -85,7 +85,7 @@ function SyncVmsDialog({ vms, onClose }: { vms: VmInfo[]; onClose: () => void })
         <DialogHeader>
           <DialogTitle>Sync VirtualBox VMs</DialogTitle>
           <DialogDescription>
-            Adds these VMs to ~/.ssh/config, so <code className="font-mono">ssh &lt;alias&gt;</code> works in any program, and links them.
+            Adds these VMs to ~/.ssh/config, so <code className="font-mono">ssh &lt;alias&gt;</code> works in any program, and links them. Each host takes its VM's VirtualBox group.
           </DialogDescription>
         </DialogHeader>
 
@@ -127,15 +127,12 @@ function SyncVmsDialog({ vms, onClose }: { vms: VmInfo[]; onClose: () => void })
           })}
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <Field label="User" hint="For all hosts above">
             <Input value={common.user} placeholder="root" onChange={(e) => setCommon({ ...common, user: e.target.value })} />
           </Field>
           <Field label="Identity File">
             <KeyPathInput value={common.identity} onChange={(v) => setCommon({ ...common, identity: v })} />
-          </Field>
-          <Field label="Group">
-            <GroupInput value={common.group} onChange={(v) => setCommon({ ...common, group: v })} />
           </Field>
         </div>
 

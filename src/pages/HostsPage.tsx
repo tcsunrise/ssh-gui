@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ChevronRight, Folder, Import, KeySquare, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
+import { Import, KeySquare, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/display'
 import PageHeader from '@/components/PageHeader'
@@ -15,11 +15,11 @@ import { deleteHost, importHosts, listHosts, saveHost, type HostEntry } from '@/
 import { cn, errorText } from '@/lib/utils'
 import { useIpMask } from '@/lib/privacy'
 import { useTerminals } from '@/lib/terminals'
-import { useVms, vmForHost, VmBadge } from '@/lib/vbox'
+import { useVmGroupSync, useVms, vmForHost, vmGroupName, VmBadge } from '@/lib/vbox'
 import { SyncVmsButton } from '@/components/SyncVmsDialog'
+import GroupHeader, { useCollapsedGroups } from '@/components/GroupHeader'
 
 const UNGROUPED = 'Ungrouped'
-const COLLAPSED_KEY = 'hosts:collapsed'
 
 /** Sections sorted by group name, with ungrouped hosts last */
 function groupHosts(hosts: HostEntry[]) {
@@ -33,46 +33,6 @@ function groupHosts(hosts: HostEntry[]) {
     .map(([name, hosts]) => ({ name, hosts }))
 }
 
-function useCollapsedGroups() {
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]'))
-    } catch {
-      return new Set()
-    }
-  })
-
-  const toggleGroup = (name: string) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(name)) next.add(name)
-      try {
-        localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]))
-      } catch {
-        // storage unavailable; collapse state just won't persist
-      }
-      return next
-    })
-
-  return { isOpen: (name: string) => !collapsed.has(name), toggleGroup }
-}
-
-function GroupHeader({ name, count, open, onToggle }: { name: string; count: number; open: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      className="hover:text-foreground text-muted-foreground flex items-center gap-1.5 text-sm font-medium"
-    >
-      <ChevronRight className={cn('size-4 transition-transform', open && 'rotate-90')} />
-      <Folder className="size-4" />
-      <span className="text-foreground">{name}</span>
-      <span className="text-xs">({count})</span>
-    </button>
-  )
-}
-
 export default function HostsPage() {
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
@@ -82,7 +42,7 @@ export default function HostsPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [deployOpen, setDeployOpen] = useState(false)
   const [view, setView] = useViewMode('hosts')
-  const { isOpen, toggleGroup } = useCollapsedGroups()
+  const { isOpen, toggleGroup } = useCollapsedGroups('hosts:collapsed')
   const { mask } = useIpMask()
 
   const { data: hosts, isLoading, error, refetch } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
@@ -121,6 +81,8 @@ export default function HostsPage() {
 
   const { open: openSession } = useTerminals()
   const { data: vms } = useVms().vms
+  useVmGroupSync(hosts, vms)
+  const editingVm = editing && vmForHost(editing, hosts, vms)
 
   const q = query.trim().toLowerCase()
   const filtered = (hosts ?? []).filter((h) =>
@@ -276,6 +238,7 @@ export default function HostsPage() {
         saving={save.isPending}
         onClose={() => setDialogOpen(false)}
         onSave={(entry) => save.mutate(entry)}
+        vm={editingVm ? { name: editingVm.name, group: vmGroupName(editingVm) } : undefined}
       />
 
       <ImportDialog

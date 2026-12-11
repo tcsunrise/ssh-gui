@@ -523,7 +523,7 @@ async fn connect(term: &Arc<Term>, hops: &[Hop]) -> Result<Vec<Handle<Client>>, 
 }
 
 /// `dir` quoted for a POSIX shell
-fn shell_quote(dir: &str) -> String {
+pub(crate) fn shell_quote(dir: &str) -> String {
     format!("'{}'", dir.replace('\'', "'\\''"))
 }
 

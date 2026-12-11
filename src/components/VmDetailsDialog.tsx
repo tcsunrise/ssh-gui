@@ -48,18 +48,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Overview({ vm }: { vm: VmInfo }) {
   const queryClient = useQueryClient()
   const { data, error } = useQuery({ queryKey: ['vmDetails', vm.id], queryFn: () => vboxDetails(vm.id) })
-  const [form, setForm] = useState({ cpus: '', memory: '', description: '' })
+  const [form, setForm] = useState({ cpus: '', memory: '', description: '', group: '' })
+  const groupOf = (group: string) => group.replace(/^\/+/, '')
 
   useEffect(() => {
-    if (data) setForm({ cpus: String(data.cpus), memory: String(data.memory_mb), description: data.description })
+    if (data) setForm({ cpus: String(data.cpus), memory: String(data.memory_mb), description: data.description, group: groupOf(data.group) })
   }, [data])
 
   const save = useMutation({
-    mutationFn: () => vboxModify(vm.id, Number(form.cpus), Number(form.memory), form.description),
+    mutationFn: () => vboxModify(vm.id, Number(form.cpus), Number(form.memory), form.description, form.group),
     onSuccess: () => {
       toast.success('Saved')
       queryClient.invalidateQueries({ queryKey: ['vmDetails', vm.id] })
       queryClient.invalidateQueries({ queryKey: ['vms'] })
+      queryClient.invalidateQueries({ queryKey: ['hosts'] })
     },
     onError: (e) => toast.error(errorText(e)),
   })
@@ -69,13 +71,19 @@ function Overview({ vm }: { vm: VmInfo }) {
 
   const editable = isOff(data.state)
   const changed =
-    form.cpus !== String(data.cpus) || form.memory !== String(data.memory_mb) || form.description !== data.description
+    form.cpus !== String(data.cpus) ||
+    form.memory !== String(data.memory_mb) ||
+    form.description !== data.description ||
+    form.group !== groupOf(data.group)
   const valid = Number(form.cpus) >= 1 && Number(form.cpus) <= 64 && Number(form.memory) >= 4
 
   return (
     <div className="grid gap-6">
       <Section title="Hardware">
-        {!editable && <p className="text-muted-foreground text-xs">Shut the VM down to change its CPUs, memory or description.</p>}
+        {!editable && <p className="text-muted-foreground text-xs">Shut the VM down to change its group, CPUs, memory or description.</p>}
+        <Field label="Group" hint="Its SSH hosts follow this group in ~/.ssh/config. Empty: no group.">
+          <Input value={form.group} disabled={!editable} placeholder="e.g. MySQL" onChange={(e) => setForm({ ...form, group: e.target.value })} />
+        </Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="OS">
             <Input value={data.os} disabled />

@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Box } from 'lucide-react'
-import { vboxList, vboxStatus, type HostEntry, type VmInfo } from '@/api'
+import { saveHost, vboxList, vboxStatus, type HostEntry, type VmInfo } from '@/api'
 import { cn } from '@/lib/utils'
 
 export const VM_STATE_STYLE: Record<string, string> = {
@@ -11,10 +12,28 @@ export const VM_STATE_STYLE: Record<string, string> = {
   aborted: 'bg-destructive/15 text-destructive',
 }
 
+/** The last complete details of each VM, by id */
+const lastKnown = new Map<string, VmInfo>()
+
+/**
+ * The VM list. A VM that is starting or being cloned is locked and comes back as a bare
+ * "busy" entry; it keeps its last known details (group, OS, IPs) so it stays in place.
+ */
+async function listVms() {
+  return (await vboxList()).map((vm) => {
+    if (vm.state !== 'busy') {
+      lastKnown.set(vm.id, vm)
+      return vm
+    }
+    const known = lastKnown.get(vm.id)
+    return known ? { ...known, state: 'busy', link: vm.link } : vm
+  })
+}
+
 /** VBoxManage status and the VM list, refreshed every few seconds while mounted */
 export function useVms() {
   const status = useQuery({ queryKey: ['vboxStatus'], queryFn: vboxStatus })
-  const vms = useQuery({ queryKey: ['vms'], queryFn: vboxList, enabled: !!status.data?.available, refetchInterval: 5000 })
+  const vms = useQuery({ queryKey: ['vms'], queryFn: listVms, enabled: !!status.data?.available, refetchInterval: 5000 })
   return { status, vms }
 }
 
@@ -60,4 +79,32 @@ export function vmAlias(vm: VmInfo, taken: Iterable<string> = []) {
 /** VMs with an address but no SSH host yet: what "Sync VirtualBox" offers to add */
 export function unsyncedVms(vms?: VmInfo[], hosts?: HostEntry[]) {
   return (vms ?? []).filter((vm) => vm.ips.length > 0 && !hostFor(vm, hosts))
+}
+
+/** The ssh config group for a VM's hosts: its VirtualBox group without the leading `/` */
+export const vmGroupName = (vm: VmInfo) => (vm.group && vm.group !== '/' ? vm.group.replace(/^\/+/, '') : undefined)
+
+/**
+ * VirtualBox owns the group of every host that belongs to a VM: rewrite the host's
+ * `# group:` in ~/.ssh/config whenever it differs from the VM's VirtualBox group.
+ */
+export function useVmGroupSync(hosts?: HostEntry[], vms?: VmInfo[]) {
+  const queryClient = useQueryClient()
+  const saving = useRef(false)
+  useEffect(() => {
+    if (!hosts || !vms || saving.current) return
+    const changes = new Map<string, HostEntry>()
+    for (const vm of vms) {
+      if (vm.state === 'busy') continue
+      const host = hosts.find((h) => h.name === hostFor(vm, hosts)?.alias)
+      const group = vmGroupName(vm)
+      if (host && (host.group?.trim() || undefined) !== group) changes.set(host.name, { ...host, group })
+    }
+    if (!changes.size) return
+    saving.current = true
+    Promise.allSettled([...changes.values()].map((h) => saveHost(h.name, h))).finally(() => {
+      saving.current = false
+      queryClient.invalidateQueries({ queryKey: ['hosts'] })
+    })
+  }, [hosts, vms, queryClient])
 }

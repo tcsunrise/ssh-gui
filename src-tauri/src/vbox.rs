@@ -16,6 +16,8 @@ use crate::config;
 use crate::shell::is_safe_alias;
 use crate::ssh_config;
 
+pub mod clone;
+
 const SECTION: &str = "vbox";
 
 #[derive(Serialize, Deserialize, Default)]
@@ -189,7 +191,7 @@ fn is_uuid(id: &str) -> bool {
 fn vm_info(
     exe: &PathBuf,
     (name, id): (String, String),
-    links: &HashMap<String, String>,
+    settings: &Settings,
     neighbors: &HashMap<String, Vec<String>>,
 ) -> Result<VmInfo, String> {
     let info = parse_machinereadable(&run(exe, &["showvminfo", &id, "--machinereadable"])?);
@@ -224,9 +226,26 @@ fn vm_info(
         state_since: get("VMStateChangeTime"),
         description,
         ips,
-        link: links.get(&id).cloned(),
+        link: settings.links.get(&id).cloned(),
         id,
     })
+}
+
+/// Placeholder for a VM whose details cannot be read right now (another process holds its lock)
+fn busy_vm((name, id): (String, String), settings: &Settings) -> VmInfo {
+    VmInfo {
+        link: settings.links.get(&id).cloned(),
+        id,
+        name,
+        group: String::new(),
+        os: String::new(),
+        memory_mb: 0,
+        cpus: 0,
+        state: "busy".into(),
+        state_since: String::new(),
+        description: String::new(),
+        ips: Vec::new(),
+    }
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -267,7 +286,15 @@ pub async fn vbox_list() -> Result<Vec<VmInfo>, String> {
         parse_list(&run(&exe, &["list", "vms"])?)
             .into_iter()
             .filter(|(_, id)| is_uuid(id))
-            .map(|vm| vm_info(&exe, vm, &settings.links, &neighbors))
+            .map(|vm| {
+                // A VM that is being started or cloned is locked for a moment; one failure
+                // must not fail the whole list
+                vm_info(&exe, vm.clone(), &settings, &neighbors).or_else(|_| {
+                    std::thread::sleep(Duration::from_millis(500));
+                    vm_info(&exe, vm.clone(), &settings, &neighbors)
+                })
+                .or_else(|_| Ok(busy_vm(vm, &settings)))
+            })
             .collect()
     })
     .await
@@ -451,6 +478,8 @@ pub struct VmDisk {
 #[derive(Serialize)]
 pub struct VmDetails {
     os: String,
+    /// VirtualBox group, e.g. `/MySQL`; `/` when ungrouped
+    group: String,
     cpus: u32,
     memory_mb: u32,
     description: String,
@@ -517,6 +546,7 @@ pub async fn vbox_details(id: String) -> Result<VmDetails, String> {
         let get = |k: &str| info.get(k).cloned().unwrap_or_default();
         Ok(VmDetails {
             os: get("ostype"),
+            group: get("groups").split(',').next().unwrap_or("/").to_string(),
             cpus: get("cpus").parse().unwrap_or(0),
             memory_mb: get("memory").parse().unwrap_or(0),
             description: get("description"),
@@ -528,9 +558,15 @@ pub async fn vbox_details(id: String) -> Result<VmDetails, String> {
     .await
 }
 
-/// Change CPUs, memory and description of a powered-off VM
+/// `MySQL`, `/MySQL/`, `` → `/MySQL`, `/`
+fn group_path(group: &str) -> String {
+    let parts: Vec<&str> = group.split('/').map(str::trim).filter(|p| !p.is_empty()).collect();
+    format!("/{}", parts.join("/"))
+}
+
+/// Change CPUs, memory, description and group of a powered-off VM
 #[tauri::command]
-pub async fn vbox_modify(id: String, cpus: u32, memory_mb: u32, description: String) -> Result<(), String> {
+pub async fn vbox_modify(id: String, cpus: u32, memory_mb: u32, description: String, group: String) -> Result<(), String> {
     check_id(&id)?;
     if !(1..=64).contains(&cpus) || memory_mb < 4 {
         return Err("CPUs must be 1-64 and memory at least 4 MB".into());
@@ -542,7 +578,8 @@ pub async fn vbox_modify(id: String, cpus: u32, memory_mb: u32, description: Str
             return Err(format!("Power off the VM first (it is {state})"));
         }
         let (cpus, memory) = (cpus.to_string(), memory_mb.to_string());
-        run(&exe, &["modifyvm", &id, "--cpus", &cpus, "--memory", &memory, "--description", &description]).map(|_| ())
+        let group = group_path(&group);
+        run(&exe, &["modifyvm", &id, "--cpus", &cpus, "--memory", &memory, "--description", &description, "--groups", &group]).map(|_| ())
     })
     .await
 }
@@ -635,6 +672,17 @@ pub async fn vbox_snapshot_delete(id: String, snapshot: String) -> Result<(), St
     blocking(move || run(&vboxmanage(&config::load(SECTION)), &["snapshot", &id, "delete", &snapshot]).map(|_| ())).await
 }
 
+/// Make the OS resolve every address (a datagram to the discard port; nothing needs to answer),
+/// so live machines show up in the ARP table
+async fn sweep(targets: &[std::net::Ipv4Addr]) {
+    if let Ok(socket) = tokio::net::UdpSocket::bind("0.0.0.0:0").await {
+        for ip in targets {
+            let _ = socket.send_to(&[0], (*ip, 9)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+}
+
 /// Find a running VM's IP on its host-only networks: poke every address of the network so the
 /// host resolves them (ARP), then look the VM's MACs up. Needs no Guest Additions or open port.
 #[tauri::command]
@@ -655,13 +703,7 @@ pub async fn vbox_find_ip(id: String) -> Result<Vec<String>, String> {
     if macs.is_empty() {
         return Err("The VM has no host-only or bridged network adapter".into());
     }
-    // A datagram to the discard port makes the OS resolve each address; nothing needs to answer
-    if let Ok(socket) = tokio::net::UdpSocket::bind("0.0.0.0:0").await {
-        for ip in &targets {
-            let _ = socket.send_to(&[0], (*ip, 9)).await;
-        }
-    }
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    sweep(&targets).await;
     blocking(move || {
         let table = neighbors();
         let found: Vec<String> = macs.iter().flat_map(|(mac, _)| table.get(mac).cloned().unwrap_or_default()).collect();
@@ -760,6 +802,13 @@ HardwareAddress: 0a:00:27:00:00:0b
         assert_eq!(hosts.len(), 253);
         assert_eq!(hosts.first().unwrap().to_string(), "192.168.56.2");
         assert!(subnet_hosts("10.0.0.1", "255.0.0.0").is_empty());
+    }
+
+    #[test]
+    fn normalizes_group_paths() {
+        assert_eq!(group_path("MySQL"), "/MySQL");
+        assert_eq!(group_path(" /lab/ zk / "), "/lab/zk");
+        assert_eq!(group_path(""), "/");
     }
 
     #[test]

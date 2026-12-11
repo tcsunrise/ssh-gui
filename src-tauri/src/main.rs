@@ -78,6 +78,8 @@ fn main() {
             vbox::vbox_snapshot_delete,
             vbox::vbox_screenshot,
             vbox::vbox_find_ip,
+            vbox::clone::vbox_suggest_ip,
+            vbox::clone::vbox_clone,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

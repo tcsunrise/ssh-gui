@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DropdownMenu } from 'radix-ui'
 import { toast } from 'sonner'
 import {
   Camera,
   ChevronDown,
+  Copy,
   History,
   Info,
   Link2,
@@ -27,11 +28,13 @@ import { Input } from '@/components/ui/form'
 import PageHeader from '@/components/PageHeader'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import HostDialog from '@/components/HostDialog'
+import CloneVmDialog from '@/components/CloneVmDialog'
 import VmDetailsDialog, { type VmTab } from '@/components/VmDetailsDialog'
 import { SyncVmsButton } from '@/components/SyncVmsDialog'
 import { EmptyState } from '@/components/ListToolbar'
+import GroupHeader, { useCollapsedGroups } from '@/components/GroupHeader'
 import { listHosts, saveHost, vboxFindIp, vboxPower, vboxSetLink, waitTcp, type HostEntry, type VmAction, type VmInfo } from '@/api'
-import { hostFor, useVms, vmAlias, VM_STATE_STYLE } from '@/lib/vbox'
+import { hostFor, useVmGroupSync, useVms, vmAlias, vmGroupName, VM_STATE_STYLE } from '@/lib/vbox'
 import { useIpMask } from '@/lib/privacy'
 import { useTerminals } from '@/lib/terminals'
 import { cn, errorText } from '@/lib/utils'
@@ -41,6 +44,18 @@ const MENU = 'bg-popover text-popover-foreground z-50 min-w-48 rounded-md border
 
 /** Seconds to wait for a freshly started VM to accept SSH */
 const BOOT_WAIT_SECS = 120
+
+/** Short labels; the full explanation is in IP_SOURCE */
+const IP_TAG: Record<VmInfo['ips'][number]['source'], string> = { guest: 'GA', arp: 'ARP', description: 'note' }
+
+const STATE_LABEL: Record<string, string> = {
+  running: 'Running',
+  poweroff: 'Off',
+  saved: 'Saved',
+  paused: 'Paused',
+  aborted: 'Aborted',
+  busy: 'Busy',
+}
 
 const IP_SOURCE: Record<VmInfo['ips'][number]['source'], string> = {
   guest: 'Reported by Guest Additions',
@@ -74,8 +89,31 @@ const formatTime = (iso: string) => {
 
 /** A new SSH host for the VM: alias from its name, address from its first IP, group from its VirtualBox group */
 function hostFromVm(vm: VmInfo, hosts?: HostEntry[]): HostEntry {
-  const group = vm.group.replace(/^\/+/, '').trim()
-  return { name: vmAlias(vm, hosts?.map((h) => h.name)), hostname: vm.ips[0]?.address, group: group || undefined, extra: [] }
+  return { name: vmAlias(vm, hosts?.map((h) => h.name)), hostname: vm.ips[0]?.address, group: vmGroupName(vm), extra: [] }
+}
+
+const UNGROUPED = 'Ungrouped'
+const isOn = (state: string) => state === 'running' || state === 'paused'
+
+/** Sections by VirtualBox group (ungrouped last), VMs by name */
+function groupVms(vms: VmInfo[]) {
+  const groups = new Map<string, VmInfo[]>()
+  for (const vm of vms) {
+    const name = vm.group && vm.group !== '/' ? vm.group.replace(/^\//, '') : UNGROUPED
+    groups.set(name, [...(groups.get(name) ?? []), vm])
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === UNGROUPED ? 1 : b === UNGROUPED ? -1 : a.localeCompare(b)))
+    .map(([name, list]) => ({ name, vms: [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) }))
+}
+
+/** Whole-group power actions */
+type GroupAction = 'start_headless' | 'acpi_shutdown' | 'poweroff'
+
+const GROUP_ACTION: Record<GroupAction, { label: string; applies: (vm: VmInfo) => boolean }> = {
+  start_headless: { label: 'Start', applies: (vm) => !isOn(vm.state) && vm.state !== 'busy' },
+  acpi_shutdown: { label: 'Shut down', applies: (vm) => isOn(vm.state) },
+  poweroff: { label: 'Power off', applies: (vm) => isOn(vm.state) },
 }
 
 function MenuItem({ icon, onSelect, children, className }: { icon: ReactNode; onSelect: () => void; children: ReactNode; className?: string }) {
@@ -140,7 +178,8 @@ function HostCell(props: { vm: VmInfo; hosts?: HostEntry[]; onLink: (alias: stri
   )
 }
 
-function PowerMenu({ vm, onAction, onOpen }: { vm: VmInfo; onAction: (action: VmAction) => void; onOpen: (tab: VmTab) => void }) {
+function PowerMenu(props: { vm: VmInfo; onAction: (action: VmAction) => void; onOpen: (tab: VmTab) => void; onClone: () => void }) {
+  const { vm, onAction, onOpen, onClone } = props
   const running = vm.state === 'running'
   const paused = vm.state === 'paused'
   return (
@@ -163,6 +202,9 @@ function PowerMenu({ vm, onAction, onOpen }: { vm: VmInfo; onAction: (action: Vm
               Screen…
             </MenuItem>
           )}
+          <MenuItem icon={<Copy />} onSelect={onClone}>
+            Clone with new IP…
+          </MenuItem>
           <DropdownMenu.Separator className="bg-border my-1 h-px" />
           {!running && !paused ? (
             <>
@@ -211,14 +253,18 @@ export default function VirtualBoxPage() {
   const { mask } = useIpMask()
   const [query, setQuery] = useState('')
   const [confirming, setConfirming] = useState<{ vm: VmInfo; action: VmAction } | null>(null)
+  const [groupConfirm, setGroupConfirm] = useState<{ name: string; action: GroupAction; vms: VmInfo[] } | null>(null)
+  const { isOpen, toggleGroup } = useCollapsedGroups('vbox:collapsed')
   const [details, setDetails] = useState<{ id: string; tab: VmTab } | null>(null)
   const [addingHost, setAddingHost] = useState<VmInfo | null>(null)
+  const [cloning, setCloning] = useState<VmInfo | null>(null)
 
   const {
     status: { data: status },
     vms: { data: vms, isLoading, error, refetch, isFetching },
   } = useVms()
   const { data: hosts } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
+  useVmGroupSync(hosts, vms)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['vms'] })
 
   const power = useMutation({
@@ -273,10 +319,105 @@ export default function VirtualBoxPage() {
     }
   }
 
+  /** Apply `action` to every VM of a group it applies to, one after another */
+  const runGroup = async (name: string, action: GroupAction, list: VmInfo[]) => {
+    const { label, applies } = GROUP_ACTION[action]
+    const targets = list.filter(applies)
+    if (!targets.length) return toast.info(`${label}: nothing to do in ${name}`)
+    const id = toast.loading(`${label} ${targets.length} VM(s) in ${name}…`)
+    const failed: string[] = []
+    for (const vm of targets) {
+      try {
+        await vboxPower(vm.id, action)
+      } catch (e) {
+        failed.push(`${vm.name}: ${errorText(e)}`)
+      }
+    }
+    refresh()
+    if (failed.length) toast.error(`${label} in ${name}: ${failed.length} failed\n${failed.join('\n')}`, { id })
+    else toast.success(`${label}: ${targets.map((v) => v.name).join(', ')}`, { id })
+  }
+
   const q = query.trim().toLowerCase()
   const filtered = (vms ?? []).filter(
     (vm) => !q || [vm.name, vm.group, vm.os, vm.link, ...vm.ips.map((i) => i.address)].some((v) => v?.toLowerCase().includes(q)),
   )
+  const sections = groupVms(filtered)
+  const renderRow = (vm: VmInfo) => {
+    const host = hostFor(vm, hosts)
+    const stopped = vm.state !== 'running' && vm.state !== 'paused'
+    return (
+      <TableRow key={vm.id}>
+        <TableCell>
+          <div className="flex items-center gap-2">
+            <button
+              className="font-medium hover:underline"
+              title="Details, snapshots and screen"
+              onClick={() => setDetails({ id: vm.id, tab: 'overview' })}
+            >
+              {vm.name}
+            </button>
+            <Badge className={cn('px-1.5 py-0 text-[11px]', VM_STATE_STYLE[vm.state])} title={`${vm.state} since ${formatTime(vm.state_since)}`}>
+              {STATE_LABEL[vm.state] ?? vm.state}
+            </Badge>
+          </div>
+          <div className="text-muted-foreground text-xs">{formatTime(vm.state_since)}</div>
+        </TableCell>
+        <TableCell className="text-muted-foreground">
+          <div title={vm.os}>{vm.os.replace(/\s*\((32|64)-bit\)$/, '')}</div>
+          {vm.cpus > 0 && (
+            <div className="text-xs tabular-nums">
+              {vm.cpus} CPU · {vm.memory_mb >= 1024 ? `${vm.memory_mb / 1024} GB` : `${vm.memory_mb} MB`}
+            </div>
+          )}
+        </TableCell>
+        <TableCell className="font-mono text-xs">
+          {vm.ips.map((ip) => (
+            <div key={ip.address} title={IP_SOURCE[ip.source]} className="flex items-center gap-1.5">
+              {mask(ip.address)}
+              <span className="bg-muted text-muted-foreground rounded px-1 font-sans text-[10px] leading-4">{IP_TAG[ip.source]}</span>
+            </div>
+          ))}
+          {vm.state === 'running' && !vm.ips.some((ip) => ip.source !== 'description') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-ml-2 h-6 font-sans"
+              disabled={findIp.isPending}
+              title="Scan the VM's host-only network and look its MAC up in the ARP table"
+              onClick={() => findIp.mutate(vm)}
+            >
+              <Search className={cn(findIp.isPending && findIp.variables?.id === vm.id && 'animate-pulse')} /> Find IP
+            </Button>
+          )}
+        </TableCell>
+        <TableCell>
+          <HostCell vm={vm} hosts={hosts} onLink={(alias) => link.mutate({ vm, alias })} onAddHost={() => setAddingHost(vm)} />
+        </TableCell>
+        <TableCell>
+          <div className="flex items-center justify-end gap-0.5">
+            {host && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title={stopped ? `Start ${vm.name} and open a console on ${host.alias}` : `Open a console on ${host.alias}`}
+                onClick={() => connect(vm, host.alias)}
+              >
+                <SquareTerminal />
+              </Button>
+            )}
+            {stopped && (
+              <Button variant="ghost" size="icon-sm" title="Start (headless)" onClick={() => act(vm, 'start_headless')}>
+                <Play />
+              </Button>
+            )}
+            <PowerMenu vm={vm} onAction={(action) => act(vm, action)} onOpen={(tab) => setDetails({ id: vm.id, tab })} onClone={() => setCloning(vm)} />
+          </div>
+        </TableCell>
+      </TableRow>
+    )
+  }
+
 
   return (
     <div>
@@ -309,11 +450,10 @@ export default function VirtualBoxPage() {
           {!isLoading && !filtered.length ? (
             <EmptyState>{q ? 'No matching virtual machines' : 'No virtual machines'}</EmptyState>
           ) : (
-            <Table>
+            <Table className="text-[13px] [&_td]:px-2.5 [&_td]:py-2 [&_th]:h-9 [&_th]:px-2.5">
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
-                  <TableHead>State</TableHead>
                   <TableHead>OS</TableHead>
                   <TableHead>IP</TableHead>
                   <TableHead>SSH host</TableHead>
@@ -321,75 +461,49 @@ export default function VirtualBoxPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((vm) => {
-                  const host = hostFor(vm, hosts)
-                  const stopped = vm.state !== 'running' && vm.state !== 'paused'
+                {sections.map((section) => {
+                  const running = section.vms.filter((v) => isOn(v.state)).length
                   return (
-                    <TableRow key={vm.id}>
-                      <TableCell>
-                        <button
-                          className="font-medium hover:underline"
-                          title="Details, snapshots and screen"
-                          onClick={() => setDetails({ id: vm.id, tab: 'overview' })}
-                        >
-                          {vm.name}
-                        </button>
-                        {vm.group && vm.group !== '/' && <div className="text-muted-foreground text-xs">{vm.group}</div>}
-                      </TableCell>
-                      <TableCell>
-                        <Badge className={VM_STATE_STYLE[vm.state]}>{vm.state}</Badge>
-                        <div className="text-muted-foreground mt-0.5 text-xs">{formatTime(vm.state_since)}</div>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        <div>{vm.os}</div>
-                        <div className="text-xs tabular-nums">
-                          {vm.cpus} CPU · {vm.memory_mb >= 1024 ? `${vm.memory_mb / 1024} GB` : `${vm.memory_mb} MB`}
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {vm.ips.map((ip) => (
-                          <div key={ip.address} title={IP_SOURCE[ip.source]} className="flex items-center gap-1.5">
-                            {mask(ip.address)}
-                            <span className="text-muted-foreground font-sans text-[10px]">{ip.source}</span>
+                    <Fragment key={section.name}>
+                      <TableRow className="bg-muted/30 hover:bg-muted/30">
+                        <TableCell colSpan={5} className="py-1">
+                          <div className="flex items-center gap-2">
+                            <GroupHeader
+                              name={section.name}
+                              count={section.vms.length}
+                              open={isOpen(section.name)}
+                              onToggle={() => toggleGroup(section.name)}
+                            />
+                            <span className="text-muted-foreground text-xs">
+                              {running}/{section.vms.length} running
+                            </span>
+                            <div className="ml-auto flex items-center gap-0.5">
+                              <Button variant="ghost" size="sm" title={`Start every stopped VM in ${section.name} (headless)`} onClick={() => runGroup(section.name, 'start_headless', section.vms)}>
+                                <Play /> Start all
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title={`Shut down every running VM in ${section.name}`}
+                                onClick={() => setGroupConfirm({ name: section.name, action: 'acpi_shutdown', vms: section.vms })}
+                              >
+                                <Power /> Shut down all
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-destructive"
+                                title={`Power off every running VM in ${section.name}`}
+                                onClick={() => setGroupConfirm({ name: section.name, action: 'poweroff', vms: section.vms })}
+                              >
+                                <Zap />
+                              </Button>
+                            </div>
                           </div>
-                        ))}
-                        {vm.state === 'running' && !vm.ips.some((ip) => ip.source !== 'description') && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="-ml-2 font-sans"
-                            disabled={findIp.isPending}
-                            title="Scan the VM's host-only network and look its MAC up in the ARP table"
-                            onClick={() => findIp.mutate(vm)}
-                          >
-                            <Search className={cn(findIp.isPending && findIp.variables?.id === vm.id && 'animate-pulse')} /> Find IP
-                          </Button>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <HostCell vm={vm} hosts={hosts} onLink={(alias) => link.mutate({ vm, alias })} onAddHost={() => setAddingHost(vm)} />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end gap-1">
-                          {host && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              title={stopped ? `Start ${vm.name} and open a console on ${host.alias}` : `Open a console on ${host.alias}`}
-                              onClick={() => connect(vm, host.alias)}
-                            >
-                              <SquareTerminal /> Connect
-                            </Button>
-                          )}
-                          {stopped && !host && (
-                            <Button variant="outline" size="sm" onClick={() => act(vm, 'start_headless')}>
-                              <Play /> Start
-                            </Button>
-                          )}
-                          <PowerMenu vm={vm} onAction={(action) => act(vm, action)} onOpen={(tab) => setDetails({ id: vm.id, tab })} />
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                        </TableCell>
+                      </TableRow>
+                      {isOpen(section.name) && section.vms.map(renderRow)}
+                    </Fragment>
                   )
                 })}
               </TableBody>
@@ -404,12 +518,40 @@ export default function VirtualBoxPage() {
         onTabChange={(tab) => setDetails((d) => d && { ...d, tab })}
         onClose={() => setDetails(null)}
       />
+      {cloning && (
+        <CloneVmDialog
+          vm={cloning}
+          vms={vms ?? []}
+          hosts={hosts}
+          login={hosts?.find((h) => h.name === hostFor(cloning, hosts)?.alias)}
+          onClose={() => setCloning(null)}
+        />
+      )}
       <HostDialog
         open={!!addingHost}
         host={addingHost ? hostFromVm(addingHost, hosts) : undefined}
         saving={addHost.isPending}
         onClose={() => setAddingHost(null)}
         onSave={(entry) => addHost.mutate({ vm: addingHost!, entry })}
+        vm={addingHost ? { name: addingHost.name, group: vmGroupName(addingHost) } : undefined}
+      />
+      <ConfirmDialog
+        open={!!groupConfirm}
+        title={groupConfirm ? `${GROUP_ACTION[groupConfirm.action].label} ${groupConfirm.name}` : ''}
+        message={
+          groupConfirm
+            ? `${GROUP_ACTION[groupConfirm.action].label} ${groupConfirm.vms.filter(GROUP_ACTION[groupConfirm.action].applies).map((v) => v.name).join(', ') || 'no running VMs'}?` +
+              (groupConfirm.action === 'poweroff' ? ' Unsaved data in the guests is lost.' : '')
+            : ''
+        }
+        confirmLabel={groupConfirm ? GROUP_ACTION[groupConfirm.action].label : undefined}
+        destructive={groupConfirm?.action === 'poweroff'}
+        onCancel={() => setGroupConfirm(null)}
+        onConfirm={() => {
+          const { name, action, vms } = groupConfirm!
+          setGroupConfirm(null)
+          runGroup(name, action, vms)
+        }}
       />
       <ConfirmDialog
         open={!!confirming}

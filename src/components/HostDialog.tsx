@@ -12,11 +12,13 @@ interface Props {
   saving: boolean
   onClose: () => void
   onSave: (entry: HostEntry) => void
+  /** The host belongs to this VM: its group is set in VirtualBox, not here */
+  vm?: { name: string; group?: string }
 }
 
 const empty: HostEntry = { name: '', extra: [] }
 
-export default function HostDialog({ open, host, saving, onClose, onSave }: Props) {
+export default function HostDialog({ open, host, saving, onClose, onSave, vm }: Props) {
   const [form, setForm] = useState<HostEntry>(empty)
   const { maskInput } = useIpMask()
 
@@ -36,7 +38,7 @@ export default function HostDialog({ open, host, saving, onClose, onSave }: Prop
       port: form.port && form.port !== 22 ? form.port : undefined,
       identity_file: trim(form.identity_file),
       proxy_jump: trim(form.proxy_jump),
-      group: trim(form.group),
+      group: vm ? vm.group : trim(form.group),
       extra: form.extra,
     })
 
@@ -60,7 +62,11 @@ export default function HostDialog({ open, host, saving, onClose, onSave }: Prop
             <Input id="name" autoFocus value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="my-server" />
           </Field>
           <Field label="Group" htmlFor="group" className="col-span-3">
-            <GroupInput id="group" value={form.group ?? ''} onChange={(v) => set('group', v)} />
+            {vm ? (
+              <Input id="group" value={vm.group ?? ''} placeholder="(no group)" disabled title={`Set by VirtualBox for VM ${vm.name}; change it on the VirtualBox page`} />
+            ) : (
+              <GroupInput id="group" value={form.group ?? ''} onChange={(v) => set('group', v)} />
+            )}
           </Field>
           <Field label="Address (HostName)" htmlFor="hostname" className="col-span-2">
             <Input id="hostname" className={maskInput} value={form.hostname ?? ''} onChange={(e) => set('hostname', e.target.value)} placeholder="192.168.1.10" />

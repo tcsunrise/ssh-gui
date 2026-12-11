@@ -58,7 +58,7 @@ function Field({
 }: {
   label: string
   htmlFor?: string
-  hint?: string
+  hint?: React.ReactNode
   error?: string
   required?: boolean
   className?: string
