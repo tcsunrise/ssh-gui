@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { toast } from 'sonner'
 import { Bot, Box, Copy, Eye, EyeOff, Palette, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,13 +10,7 @@ import ConfirmDialog from '@/components/ConfirmDialog'
 import { bridgeRegenerateToken, bridgeUpdate, vboxSetPath, vboxStatus, type BridgeStatus } from '@/api'
 import { useBridgeStatus } from '@/lib/bridge'
 import { usePrivacy } from '@/lib/privacy'
-import { cn, errorText } from '@/lib/utils'
-
-const copy = (text: string, what: string) =>
-  writeText(text).then(
-    () => toast.success(`${what} copied`),
-    (e) => toast.error(errorText(e)),
-  )
+import { cn, copyText, errorText } from '@/lib/utils'
 
 /** A setting: title and explanation on the left, its control on the right */
 function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
@@ -119,7 +112,7 @@ function BridgeSettings({ status }: { status: BridgeStatus }) {
         <Button variant="ghost" size="icon-sm" title={showToken ? 'Hide' : 'Show'} onClick={() => setShowToken(!showToken)}>
           {showToken ? <EyeOff /> : <Eye />}
         </Button>
-        <Button variant="ghost" size="icon-sm" title="Copy token" onClick={() => copy(status.token, 'Token')}>
+        <Button variant="ghost" size="icon-sm" title="Copy token" onClick={() => copyText(status.token, 'Token')}>
           <Copy />
         </Button>
         <Button variant="outline" size="sm" onClick={() => setRegenerating(true)}>
@@ -130,7 +123,7 @@ function BridgeSettings({ status }: { status: BridgeStatus }) {
       <div className="grid gap-2 border-t pt-3">
         <div className="flex items-center justify-between">
           <div className="text-sm font-medium">Connect Claude Code</div>
-          <Button variant="outline" size="sm" onClick={() => copy(setupCommand, 'Setup command')}>
+          <Button variant="outline" size="sm" onClick={() => copyText(setupCommand, 'Setup command')}>
             <Copy /> Copy command
           </Button>
         </div>

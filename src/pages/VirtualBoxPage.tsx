@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import {
   Camera,
   ChevronDown,
+  ClipboardCopy,
   Copy,
   History,
   Info,
@@ -37,7 +38,7 @@ import { listHosts, saveHost, vboxFindIp, vboxPower, vboxSetLink, waitTcp, type 
 import { hostFor, useVmGroupSync, useVms, vmAlias, vmGroupName, VM_STATE_STYLE } from '@/lib/vbox'
 import { useIpMask } from '@/lib/privacy'
 import { useTerminals } from '@/lib/terminals'
-import { cn, errorText } from '@/lib/utils'
+import { cn, copyText, errorText } from '@/lib/utils'
 
 const MENU_ITEM = 'focus:bg-accent flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none select-none [&_svg]:size-4'
 const MENU = 'bg-popover text-popover-foreground z-50 min-w-48 rounded-md border p-1 shadow-md'
@@ -404,6 +405,11 @@ export default function VirtualBoxPage() {
                 onClick={() => connect(vm, host.alias)}
               >
                 <SquareTerminal />
+              </Button>
+            )}
+            {host && (
+              <Button variant="ghost" size="icon-sm" title={`Copy "ssh ${host.alias}"`} onClick={() => copyText(`ssh ${host.alias}`, 'Command')}>
+                <ClipboardCopy />
               </Button>
             )}
             {stopped && (

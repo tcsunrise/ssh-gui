@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Import, KeySquare, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
+import { ClipboardCopy, Import, KeySquare, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/display'
 import PageHeader from '@/components/PageHeader'
@@ -12,7 +12,7 @@ import DeployKeyDialog from '@/components/DeployKeyDialog'
 import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
 import { deleteHost, importHosts, listHosts, saveHost, type HostEntry } from '@/api'
-import { cn, errorText } from '@/lib/utils'
+import { cn, copyText, errorText } from '@/lib/utils'
 import { useIpMask } from '@/lib/privacy'
 import { useTerminals } from '@/lib/terminals'
 import { useVmGroupSync, useVms, vmForHost, vmGroupName, VmBadge } from '@/lib/vbox'
@@ -101,6 +101,9 @@ export default function HostsPage() {
     <>
       <Button variant="ghost" size="icon" title="Connect" onClick={() => openSession(h.name)}>
         <SquareTerminal />
+      </Button>
+      <Button variant="ghost" size="icon" title={`Copy "ssh ${h.name}"`} onClick={() => copyText(`ssh ${h.name}`, 'Command')}>
+        <ClipboardCopy />
       </Button>
       <Button variant="ghost" size="icon" title="Edit" onClick={() => openDialog(h)}>
         <Pencil />
@@ -215,8 +218,10 @@ export default function HostsPage() {
                       <TableCell>{h.hostname ? mask(h.hostname) : '-'}</TableCell>
                       <TableCell>{h.user ?? '-'}</TableCell>
                       <TableCell>{h.port ?? 22}</TableCell>
-                      <TableCell className="text-muted-foreground max-w-60 truncate">{h.identity_file ?? '-'}</TableCell>
-                      <TableCell className="text-right">{actions(h)}</TableCell>
+                      <TableCell className="text-muted-foreground max-w-40 truncate" title={h.identity_file}>
+                        {h.identity_file?.split(/[\\/]/).pop() ?? '-'}
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">{actions(h)}</TableCell>
                     </TableRow>
                   ))}
               </Fragment>
