@@ -2,6 +2,20 @@
 
 A desktop app for managing `~/.ssh/config`, SSH keys and `known_hosts`, with a built-in SSH terminal and SFTP file browser. Local VirtualBox VMs can be started, snapshotted and synced into the SSH config through VBoxManage. Consoles can be shared with Claude Code through a local MCP server (Settings → Claude). Built with Tauri 2, React and shadcn/ui.
 
+## Tech stack
+
+| Layer | Technology |
+|-------|------------|
+| Desktop shell | [Tauri 2](https://tauri.app/) (Rust backend, system WebView) |
+| SSH and SFTP | [russh](https://github.com/Eugeny/russh) and [russh-sftp](https://github.com/AspectUnk/russh-sftp), async on [Tokio](https://tokio.rs/) |
+| Frontend | [React 19](https://react.dev/), TypeScript, [Vite](https://vite.dev/) |
+| UI | [shadcn/ui](https://ui.shadcn.com/) on [Radix UI](https://www.radix-ui.com/), [Tailwind CSS 4](https://tailwindcss.com/), [lucide](https://lucide.dev/) icons, [sonner](https://sonner.emilkowal.ski/) toasts |
+| Terminal | [xterm.js](https://xtermjs.org/) |
+| Data and routing | [TanStack Query](https://tanstack.com/query), [React Router](https://reactrouter.com/) |
+| Tauri plugins | dialog (file pickers), clipboard-manager |
+| VirtualBox | `VBoxManage` command line |
+| Claude integration | Local MCP server (streamable HTTP on 127.0.0.1, bearer token; see Settings → Claude) |
+
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 20+ and [pnpm](https://pnpm.io/)
