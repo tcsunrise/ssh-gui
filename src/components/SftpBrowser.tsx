@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Channel } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -18,6 +18,7 @@ import {
   LoaderCircle,
   RefreshCw,
   SquareTerminal,
+  Trash2,
   Upload,
 } from 'lucide-react'
 import {
@@ -134,6 +135,12 @@ interface PendingUpload {
 
 const baseName = (local: string) => local.split(/[\\/]/).pop() ?? local
 
+/** "a.txt" for one item, else "3 items (a.txt, b.txt, c)" listing the first few names */
+function describe(names: string[]) {
+  if (names.length === 1) return names[0]
+  return `${names.length} items (${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''})`
+}
+
 /** The current directory as clickable breadcrumbs; click the empty part (or double-click) to type a path */
 function PathBar({ path, onNavigate }: { path: string | null; onNavigate: (dir: string) => void }) {
   const [editing, setEditing] = useState(false)
@@ -210,15 +217,24 @@ function PathBar({ path, onNavigate }: { path: string | null; onNavigate: (dir: 
   )
 }
 
+function deleteMessage(targets: RemoteFile[]) {
+  if (targets.length === 1) return targets[0].is_dir ? `Delete ${targets[0].path} and everything in it?` : `Delete ${targets[0].path}?`
+  const folders = targets.some((f) => f.is_dir) ? ' Folders are deleted with everything in them.' : ''
+  return `Delete ${describe(targets.map((f) => f.name))}?${folders}`
+}
+
 /** Remote file browser over a console's SSH connection. Drop files from the desktop to upload them. */
 export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Props) {
   const [path, setPath] = useState<string | null>(null)
   const [files, setFiles] = useState<RemoteFile[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+  /** Paths of the selected rows */
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  /** Where a Shift+click range starts: the last row clicked without Shift */
+  const [anchor, setAnchor] = useState<string | null>(null)
   const [naming, setNaming] = useState<{ title: string; initial: string; submit: (name: string) => void } | null>(null)
-  const [deleting, setDeleting] = useState<RemoteFile | null>(null)
+  const [deleting, setDeleting] = useState<RemoteFile[] | null>(null)
   /** Where a drag from the desktop would upload to; `null` when not dragging over */
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [pendingUpload, setPendingUpload] = useState<PendingUpload | null>(null)
@@ -232,7 +248,8 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
         setFiles(await sftpList(sessionId, dir))
         setPath(dir)
         setError(null)
-        setSelected(null)
+        setSelected(new Set())
+        setAnchor(null)
       } catch (e) {
         setError(errorText(e))
       } finally {
@@ -302,18 +319,66 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
     if (picked) upload(Array.isArray(picked) ? picked : [picked])
   }
 
-  const download = async (file: RemoteFile) => {
-    if (sessionId === null) return
-    let local: string | null
-    if (file.is_dir) {
-      const dir = await openDialog({ directory: true, title: `Download ${file.name} into` })
-      // Keep the separator style of the picked folder (Windows or Unix)
-      const sep = typeof dir === 'string' && dir.includes('\\') ? '\\' : '/'
-      local = typeof dir === 'string' ? `${dir.replace(/[\\/]$/, '')}${sep}${file.name}` : null
-    } else {
-      local = await saveDialog({ defaultPath: file.name })
+  const selectedFiles = files.filter((f) => selected.has(f.path))
+
+  /** The rows a row's context menu acts on: the whole selection if the row is part of it */
+  const targetsOf = (file: RemoteFile) => (selected.has(file.path) ? selectedFiles : [file])
+
+  const clickRow = (file: RemoteFile, e: MouseEvent) => {
+    if (e.shiftKey && anchor) {
+      const [from, to] = [files.findIndex((f) => f.path === anchor), files.findIndex((f) => f.path === file.path)]
+      const range = files.slice(Math.min(from, to), Math.max(from, to) + 1).map((f) => f.path)
+      setSelected(new Set(e.ctrlKey || e.metaKey ? [...selected, ...range] : range))
+      return
     }
-    if (local) await withProgress(`Download ${file.name}`, (ch) => sftpDownload(sessionId, file.path, local, ch))
+    setAnchor(file.path)
+    if (e.ctrlKey || e.metaKey) {
+      const next = new Set(selected)
+      if (!next.delete(file.path)) next.add(file.path)
+      setSelected(next)
+    } else {
+      setSelected(new Set([file.path]))
+    }
+  }
+
+  // Right-clicking outside the selection selects just that row, like a file manager
+  const rightClickRow = (file: RemoteFile) => {
+    if (selected.has(file.path)) return
+    setSelected(new Set([file.path]))
+    setAnchor(file.path)
+  }
+
+  /** A single file asks where to save it; anything else asks for a folder to download into */
+  const download = async (targets: RemoteFile[]) => {
+    if (sessionId === null || !targets.length) return
+    let items: [string, string][]
+    if (targets.length === 1 && !targets[0].is_dir) {
+      const local = await saveDialog({ defaultPath: targets[0].name })
+      if (!local) return
+      items = [[targets[0].path, local]]
+    } else {
+      const dir = await openDialog({ directory: true, title: `Download ${describe(targets.map((f) => f.name))} into` })
+      if (typeof dir !== 'string') return
+      // Keep the separator style of the picked folder (Windows or Unix)
+      const sep = dir.includes('\\') ? '\\' : '/'
+      items = targets.map((f) => [f.path, `${dir.replace(/[\\/]$/, '')}${sep}${f.name}`])
+    }
+    const label = targets.length === 1 ? `Download ${targets[0].name}` : `Download ${targets.length} items`
+    await withProgress(label, (ch) => sftpDownload(sessionId, items, ch))
+  }
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement) return
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault()
+      setSelected(new Set(files.map((f) => f.path)))
+    } else if (e.key === 'Delete' && selectedFiles.length) {
+      setDeleting(selectedFiles)
+    } else if (e.key === 'Escape') {
+      setSelected(new Set())
+    } else if (e.key === 'Enter' && selectedFiles.length === 1) {
+      open(selectedFiles[0])
+    }
   }
 
   const act = async (run: () => Promise<void>) => {
@@ -339,7 +404,7 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
       submit: (name) => act(() => sftpRename(sessionId!, file.path, joinPath(path!, name))),
     })
 
-  const open = (file: RemoteFile) => (file.is_dir ? load(file.path) : download(file))
+  const open = (file: RemoteFile) => (file.is_dir ? load(file.path) : download([file]))
 
   if (sessionId === null) {
     return (
@@ -362,6 +427,15 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
           <RefreshCw />
         </ToolButton>
         <PathBar path={path} onNavigate={load} />
+        {selectedFiles.length > 1 && (
+          <span className="text-muted-foreground shrink-0 px-1 text-xs tabular-nums">{selectedFiles.length} selected</span>
+        )}
+        <ToolButton title="Download selected" onClick={() => download(selectedFiles)} disabled={!selectedFiles.length}>
+          <Download />
+        </ToolButton>
+        <ToolButton title="Delete selected" onClick={() => setDeleting(selectedFiles)} disabled={!selectedFiles.length}>
+          <Trash2 />
+        </ToolButton>
         <ToolButton title="New folder" onClick={newFolder} disabled={!path}>
           <FolderPlus />
         </ToolButton>
@@ -377,7 +451,13 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
 
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild disabled={!path}>
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div
+            tabIndex={-1}
+            onKeyDown={onKeyDown}
+            // A click on the empty space below the rows clears the selection
+            onClick={(e) => !(e.target as HTMLElement).closest('tbody tr') && setSelected(new Set())}
+            className="min-h-0 flex-1 overflow-auto outline-none"
+          >
             {!path && loading ? (
               <div className="text-muted-foreground flex h-full items-center justify-center gap-2 text-sm">
                 <LoaderCircle className="size-4 animate-spin" /> Opening SFTP (finish logging in to the console if it asks)…
@@ -393,62 +473,70 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
                   </tr>
                 </thead>
                 <tbody>
-                  {files.map((f) => (
-                    <ContextMenu.Root key={f.path}>
-                      <ContextMenu.Trigger asChild>
-                        <tr
-                          data-dir={f.is_dir ? f.path : undefined}
-                          onClick={() => setSelected(f.path)}
-                          onContextMenu={() => setSelected(f.path)}
-                          onDoubleClick={() => open(f)}
-                          className={cn(
-                            'cursor-default select-none [&>td]:px-3 [&>td]:py-1',
-                            selected === f.path ? 'bg-accent' : 'hover:bg-accent/50',
-                            f.is_dir && dropTarget === f.path && 'bg-primary/10 outline-primary outline-2 -outline-offset-2',
-                          )}
-                        >
-                          <td className="flex items-center gap-2">
-                            {f.kind === 'link' ? (
-                              <Link2 className="size-4 shrink-0 text-sky-500" />
-                            ) : f.is_dir ? (
-                              <Folder className="size-4 shrink-0 text-amber-500" />
-                            ) : (
-                              <File className="text-muted-foreground size-4 shrink-0" />
+                  {files.map((f) => {
+                    const targets = targetsOf(f)
+                    const many = targets.length > 1
+                    return (
+                      <ContextMenu.Root key={f.path}>
+                        <ContextMenu.Trigger asChild>
+                          <tr
+                            data-dir={f.is_dir ? f.path : undefined}
+                            onClick={(e) => clickRow(f, e)}
+                            onContextMenu={() => rightClickRow(f)}
+                            onDoubleClick={() => open(f)}
+                            className={cn(
+                              'cursor-default select-none [&>td]:px-3 [&>td]:py-1',
+                              selected.has(f.path) ? 'bg-accent' : 'hover:bg-accent/50',
+                              f.is_dir && dropTarget === f.path && 'bg-primary/10 outline-primary outline-2 -outline-offset-2',
                             )}
-                            <span className="truncate">{f.name}</span>
-                          </td>
-                          <td className="text-muted-foreground text-right tabular-nums">{f.is_dir ? '' : formatSize(f.size)}</td>
-                          <td className="text-muted-foreground tabular-nums">{formatTime(f.modified)}</td>
-                          <td className="text-muted-foreground font-mono text-xs">{f.permissions}</td>
-                        </tr>
-                      </ContextMenu.Trigger>
-                      <ContextMenu.Portal>
-                        <ContextMenu.Content className="bg-popover text-popover-foreground z-50 min-w-40 rounded-md border p-1 shadow-md">
-                          {f.is_dir && (
-                            <ContextMenu.Item className={MENU_ITEM} onSelect={() => load(f.path)}>
-                              <Folder /> Open
+                          >
+                            <td className="flex items-center gap-2">
+                              {f.kind === 'link' ? (
+                                <Link2 className="size-4 shrink-0 text-sky-500" />
+                              ) : f.is_dir ? (
+                                <Folder className="size-4 shrink-0 text-amber-500" />
+                              ) : (
+                                <File className="text-muted-foreground size-4 shrink-0" />
+                              )}
+                              <span className="truncate">{f.name}</span>
+                            </td>
+                            <td className="text-muted-foreground text-right tabular-nums">{f.is_dir ? '' : formatSize(f.size)}</td>
+                            <td className="text-muted-foreground tabular-nums">{formatTime(f.modified)}</td>
+                            <td className="text-muted-foreground font-mono text-xs">{f.permissions}</td>
+                          </tr>
+                        </ContextMenu.Trigger>
+                        <ContextMenu.Portal>
+                          <ContextMenu.Content className="bg-popover text-popover-foreground z-50 min-w-40 rounded-md border p-1 shadow-md">
+                            {!many && f.is_dir && (
+                              <ContextMenu.Item className={MENU_ITEM} onSelect={() => load(f.path)}>
+                                <Folder /> Open
+                              </ContextMenu.Item>
+                            )}
+                            {!many && (
+                              <ContextMenu.Item className={MENU_ITEM} onSelect={() => onOpenTerminal(f.is_dir ? f.path : parentOf(f.path))}>
+                                <SquareTerminal /> Open in terminal
+                              </ContextMenu.Item>
+                            )}
+                            <ContextMenu.Item className={MENU_ITEM} onSelect={() => download(targets)}>
+                              <Download /> {many ? `Download ${targets.length} items` : 'Download'}
                             </ContextMenu.Item>
-                          )}
-                          <ContextMenu.Item className={MENU_ITEM} onSelect={() => onOpenTerminal(f.is_dir ? f.path : parentOf(f.path))}>
-                            <SquareTerminal /> Open in terminal
-                          </ContextMenu.Item>
-                          <ContextMenu.Item className={MENU_ITEM} onSelect={() => download(f)}>
-                            <Download /> Download
-                          </ContextMenu.Item>
-                          <ContextMenu.Item className={MENU_ITEM} onSelect={() => rename(f)}>
-                            Rename…
-                          </ContextMenu.Item>
-                          <ContextMenu.Item className={MENU_ITEM} onSelect={() => writeText(f.path)}>
-                            Copy path
-                          </ContextMenu.Item>
-                          <ContextMenu.Separator className="bg-border my-1 h-px" />
-                          <ContextMenu.Item className={cn(MENU_ITEM, 'text-destructive')} onSelect={() => setDeleting(f)}>
-                            Delete…
-                          </ContextMenu.Item>
-                        </ContextMenu.Content>
-                      </ContextMenu.Portal>
-                    </ContextMenu.Root>
-                  ))}
+                            {!many && (
+                              <ContextMenu.Item className={MENU_ITEM} onSelect={() => rename(f)}>
+                                Rename…
+                              </ContextMenu.Item>
+                            )}
+                            <ContextMenu.Item className={MENU_ITEM} onSelect={() => writeText(targets.map((t) => t.path).join('\n'))}>
+                              {many ? 'Copy paths' : 'Copy path'}
+                            </ContextMenu.Item>
+                            <ContextMenu.Separator className="bg-border my-1 h-px" />
+                            <ContextMenu.Item className={cn(MENU_ITEM, 'text-destructive')} onSelect={() => setDeleting(targets)}>
+                              {many ? `Delete ${targets.length} items…` : 'Delete…'}
+                            </ContextMenu.Item>
+                          </ContextMenu.Content>
+                        </ContextMenu.Portal>
+                      </ContextMenu.Root>
+                      )
+                  })}
                   {path && !files.length && !loading && (
                     <tr>
                       <td colSpan={4} className="text-muted-foreground px-3 py-6 text-center">
@@ -506,7 +594,7 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
         title="Upload"
         message={
           pendingUpload
-            ? `Upload ${pendingUpload.paths.length === 1 ? baseName(pendingUpload.paths[0]) : `${pendingUpload.paths.length} items (${pendingUpload.paths.slice(0, 5).map(baseName).join(', ')}${pendingUpload.paths.length > 5 ? ', …' : ''})`} to ${pendingUpload.dir}? Files with the same name are overwritten.`
+            ? `Upload ${describe(pendingUpload.paths.map(baseName))} to ${pendingUpload.dir}? Files with the same name are overwritten.`
             : ''
         }
         confirmLabel="Upload"
@@ -520,13 +608,13 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
       />
       <ConfirmDialog
         open={!!deleting}
-        title={`Delete ${deleting?.is_dir ? 'folder' : 'file'}`}
-        message={deleting?.is_dir ? `Delete ${deleting.path} and everything in it?` : `Delete ${deleting?.path}?`}
+        title={deleting?.length !== 1 ? 'Delete items' : `Delete ${deleting[0].is_dir ? 'folder' : 'file'}`}
+        message={deleteMessage(deleting ?? [])}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
-          const target = deleting!
+          const targets = deleting!
           setDeleting(null)
-          act(() => sftpRemove(sessionId, target.path))
+          act(() => sftpRemove(sessionId, targets.map((f) => f.path)))
         }}
       />
     </div>

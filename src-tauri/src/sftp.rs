@@ -150,12 +150,12 @@ pub async fn sftp_rename(sessions: State<'_, Sessions>, id: u32, from: String, t
     sessions.sftp(id).await?.rename(from, to).await.map_err(err)
 }
 
-/// Delete a file, link or (recursively) a directory
+/// Delete files, links or (recursively) directories
 #[tauri::command]
-pub async fn sftp_remove(sessions: State<'_, Sessions>, id: u32, path: String) -> Result<(), String> {
+pub async fn sftp_remove(sessions: State<'_, Sessions>, id: u32, paths: Vec<String>) -> Result<(), String> {
     let sftp = sessions.sftp(id).await?;
     // Depth-first: a directory is removed once all its children are gone
-    let mut stack = vec![(path, false)];
+    let mut stack: Vec<_> = paths.into_iter().map(|p| (p, false)).collect();
     while let Some((path, visited)) = stack.pop() {
         let is_dir = sftp.symlink_metadata(path.as_str()).await.map_err(err)?.file_type().is_dir();
         if !is_dir {
@@ -180,12 +180,16 @@ pub async fn sftp_remove(sessions: State<'_, Sessions>, id: u32, path: String) -
 
 /// Walk `remote` (file or directory) into a download plan targeting `local`.
 /// Links to directories are skipped so a link loop cannot recurse forever.
-async fn plan_download(sftp: &SftpSession, remote: String, local: PathBuf) -> Result<Plan<String, PathBuf>, String> {
-    let mut plan = Plan::default();
+async fn plan_download(
+    sftp: &SftpSession,
+    remote: String,
+    local: PathBuf,
+    plan: &mut Plan<String, PathBuf>,
+) -> Result<(), String> {
     let meta = sftp.metadata(remote.as_str()).await.map_err(err)?;
     if !meta.file_type().is_dir() {
         plan.files.push((remote, local, meta.len()));
-        return Ok(plan);
+        return Ok(());
     }
     let mut stack = vec![(remote, local)];
     while let Some((remote, local)) = stack.pop() {
@@ -210,20 +214,22 @@ async fn plan_download(sftp: &SftpSession, remote: String, local: PathBuf) -> Re
         }
         plan.dirs.push(local);
     }
-    Ok(plan)
+    Ok(())
 }
 
-/// Download a remote file or directory to the local path `local`
+/// Download remote files or directories, each `[remote, local]` pair to its local path
 #[tauri::command]
 pub async fn sftp_download(
     sessions: State<'_, Sessions>,
     id: u32,
-    remote: String,
-    local: String,
+    items: Vec<(String, String)>,
     on_progress: Channel<Progress>,
 ) -> Result<(), String> {
     let sftp = sessions.sftp(id).await?;
-    let plan = plan_download(&sftp, remote, PathBuf::from(local)).await?;
+    let mut plan = Plan::default();
+    for (remote, local) in items {
+        plan_download(&sftp, remote, PathBuf::from(local), &mut plan).await?;
+    }
     let mut reporter = Reporter::new(on_progress, plan.total());
     for dir in &plan.dirs {
         tokio::fs::create_dir_all(dir).await.map_err(|e| format!("{}: {e}", dir.display()))?;

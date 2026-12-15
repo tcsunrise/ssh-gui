@@ -101,9 +101,10 @@ export const sftpHome = (id: number) => invoke<string>('sftp_home', { id })
 export const sftpList = (id: number, path: string) => invoke<RemoteFile[]>('sftp_list', { id, path })
 export const sftpMkdir = (id: number, path: string) => invoke<void>('sftp_mkdir', { id, path })
 export const sftpRename = (id: number, from: string, to: string) => invoke<void>('sftp_rename', { id, from, to })
-export const sftpRemove = (id: number, path: string) => invoke<void>('sftp_remove', { id, path })
-export const sftpDownload = (id: number, remote: string, local: string, onProgress: Channel<TransferProgress>) =>
-  invoke<void>('sftp_download', { id, remote, local, onProgress })
+export const sftpRemove = (id: number, paths: string[]) => invoke<void>('sftp_remove', { id, paths })
+/** Download each `[remote, local]` pair to its local path */
+export const sftpDownload = (id: number, items: [string, string][], onProgress: Channel<TransferProgress>) =>
+  invoke<void>('sftp_download', { id, items, onProgress })
 export const sftpUpload = (id: number, local: string[], remoteDir: string, onProgress: Channel<TransferProgress>) =>
   invoke<void>('sftp_upload', { id, local, remoteDir, onProgress })
 
