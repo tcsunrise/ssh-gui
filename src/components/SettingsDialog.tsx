@@ -199,7 +199,7 @@ function ClaudeSettings() {
 }
 
 function AppearanceSettings({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => void }) {
-  const { hideIps, setHideIps } = usePrivacy()
+  const { hideIps, setHideIps, hideUsers, setHideUsers } = usePrivacy()
   return (
     <div>
       <Row title="Dark mode">
@@ -207,6 +207,9 @@ function AppearanceSettings({ dark, setDark }: { dark: boolean; setDark: (v: boo
       </Row>
       <Row title="Hide IPs" hint="Mask IP addresses everywhere, e.g. for screen sharing.">
         <Switch checked={hideIps} onCheckedChange={setHideIps} />
+      </Row>
+      <Row title="Hide users" hint="Mask SSH user names, including the user of user@host in key comments and console labels.">
+        <Switch checked={hideUsers} onCheckedChange={setHideUsers} />
       </Row>
     </div>
   )

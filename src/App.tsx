@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
-import { Box, EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal } from 'lucide-react'
+import { Box, EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal, UserX } from 'lucide-react'
 import { Switch } from '@/components/ui/form'
 import SettingsDialog from '@/components/SettingsDialog'
 import { TerminalBar, TerminalPanel } from '@/components/TerminalPanel'
@@ -22,7 +22,7 @@ const queryClient = new QueryClient({
 const NAV = [
   { to: '/', label: 'Hosts', icon: Monitor },
   { to: '/virtualbox', label: 'VirtualBox', icon: Box },
-  { to: '/keys', label: 'Keys', icon: KeyRound },
+  { to: '/keys', label: 'SSH Keys', icon: KeyRound },
   { to: '/known-hosts', label: 'Known Hosts', icon: ShieldCheck },
   { to: '/files', label: 'Local Files', icon: FileText },
 ]
@@ -87,12 +87,19 @@ function SidebarToggle(props: { icon: ReactNode; label: string; checked: boolean
 }
 
 function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => void }) {
-  const { hideIps, setHideIps } = usePrivacy()
+  const { hideIps, setHideIps, hideUsers, setHideUsers } = usePrivacy()
   const [collapsed, setCollapsed] = useStoredFlag('sidebarCollapsed', () => false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose
+  const navItem = (active: boolean) =>
+    cn(
+      'flex items-center gap-2 rounded-md py-2 text-sm transition-colors',
+      collapsed ? 'justify-center' : 'px-3',
+      active ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60',
+    )
 
   return (
-    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r py-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-44 px-3')}>
+    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r pt-5 pb-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-44 px-3')}>
       <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between pl-2')}>
         {!collapsed && (
           <span className="flex items-center gap-2 font-semibold">
@@ -114,42 +121,22 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
             to={to}
             end
             title={collapsed ? label : undefined}
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-2 rounded-md py-2 text-sm transition-colors',
-                collapsed ? 'justify-center' : 'px-3',
-                isActive ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60',
-              )
-            }
+            className={({ isActive }) => navItem(isActive)}
           >
             <Icon className="size-4" /> {!collapsed && label}
           </NavLink>
         ))}
+        <button title={collapsed ? 'Settings' : undefined} onClick={() => setSettingsOpen(true)} className={navItem(settingsOpen)}>
+          <Settings className="size-4" /> {!collapsed && 'Settings'}
+        </button>
       </nav>
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} dark={dark} setDark={setDark} />
       <div className="mt-auto grid gap-3">
         <SidebarToggle icon={<EyeOff />} label="Hide IPs" checked={hideIps} onChange={setHideIps} collapsed={collapsed} />
+        <SidebarToggle icon={<UserX />} label="Hide users" checked={hideUsers} onChange={setHideUsers} collapsed={collapsed} />
         <SidebarToggle icon={<Moon />} label="Dark mode" checked={dark} onChange={setDark} collapsed={collapsed} />
       </div>
     </aside>
-  )
-}
-
-/** Menu strip along the top of the window, under the title bar */
-function MenuBar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => void }) {
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  return (
-    <div className="bg-sidebar flex h-8 shrink-0 items-center gap-0.5 border-b px-2">
-      <button
-        onClick={() => setSettingsOpen(true)}
-        className={cn(
-          'flex items-center gap-1.5 rounded px-2 py-0.5 text-xs transition-colors [&_svg]:size-3.5',
-          settingsOpen ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-        )}
-      >
-        <Settings /> Settings
-      </button>
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} dark={dark} setDark={setDark} />
-    </div>
   )
 }
 
@@ -161,7 +148,7 @@ function Workspace() {
   const showTerminal = TERMINAL_PAGES.includes(useLocation().pathname)
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <main className="min-h-0 flex-1 overflow-auto p-8">
+      <main className="min-h-0 flex-1 overflow-auto px-8 pt-4 pb-8">
         <Routes>
           <Route path="/" element={<HostsPage />} />
           <Route path="/keys" element={<KeysPage />} />
@@ -185,12 +172,9 @@ export default function App() {
       <PrivacyProvider>
         <HashRouter>
           <TerminalsProvider>
-            <div className="flex h-full flex-col">
-              <MenuBar dark={dark} setDark={setDark} />
-              <div className="flex min-h-0 flex-1">
-                <Sidebar dark={dark} setDark={setDark} />
-                <Workspace />
-              </div>
+            <div className="flex h-full">
+              <Sidebar dark={dark} setDark={setDark} />
+              <Workspace />
             </div>
           </TerminalsProvider>
         </HashRouter>

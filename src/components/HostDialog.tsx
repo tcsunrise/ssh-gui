@@ -20,7 +20,7 @@ const empty: HostEntry = { name: '', extra: [] }
 
 export default function HostDialog({ open, host, saving, onClose, onSave, vm }: Props) {
   const [form, setForm] = useState<HostEntry>(empty)
-  const { maskInput } = useIpMask()
+  const { maskInput, maskUserInput } = useIpMask()
 
   useEffect(() => {
     if (open) setForm(host ?? empty)
@@ -83,7 +83,7 @@ export default function HostDialog({ open, host, saving, onClose, onSave, vm }: 
             />
           </Field>
           <Field label="User" htmlFor="user" className="col-span-3">
-            <Input id="user" value={form.user ?? ''} onChange={(e) => set('user', e.target.value)} placeholder="root" />
+            <Input id="user" className={maskUserInput} value={form.user ?? ''} onChange={(e) => set('user', e.target.value)} placeholder="root" />
           </Field>
           <Field label="Identity File" htmlFor="identity" hint="Pick an existing key or type a path" className="col-span-3">
             <KeyPathInput id="identity" value={form.identity_file ?? ''} onChange={(v) => set('identity_file', v)} />

@@ -25,7 +25,7 @@ const ALIAS = /^[A-Za-z0-9._-]+$/
 /** Writes SSH hosts for VMs that have none, so `ssh <alias>` works in any program */
 function SyncVmsDialog({ vms, onClose }: { vms: VmInfo[]; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const { mask, maskInput } = useIpMask()
+  const { mask, maskInput, maskUserInput } = useIpMask()
   const { data: hosts } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
   const [rows, setRows] = useState<Row[]>([])
   const [common, setCommon] = useState({ user: '', identity: '' })
@@ -129,7 +129,7 @@ function SyncVmsDialog({ vms, onClose }: { vms: VmInfo[]; onClose: () => void })
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="User" hint="For all hosts above">
-            <Input value={common.user} placeholder="root" onChange={(e) => setCommon({ ...common, user: e.target.value })} />
+            <Input className={maskUserInput} value={common.user} placeholder="root" onChange={(e) => setCommon({ ...common, user: e.target.value })} />
           </Field>
           <Field label="Identity File">
             <KeyPathInput value={common.identity} onChange={(v) => setCommon({ ...common, identity: v })} />

@@ -55,7 +55,7 @@ export default function DeployKeyDialog({ open, hosts, onClose }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [statuses, setStatuses] = useState<Record<string, Status>>({})
   const [running, setRunning] = useState(false)
-  const { mask, maskText } = useIpMask()
+  const { mask, maskText, maskUser, maskUserInput } = useIpMask()
 
   const targets = useMemo(() => hosts.filter((h) => isConnectable(h.name)), [hosts])
   const groups = useMemo(() => {
@@ -138,7 +138,7 @@ export default function DeployKeyDialog({ open, hosts, onClose }: Props) {
             </Select>
           </Field>
           <Field label="User" htmlFor="deploy-user" hint="Leave empty to use each host's configured user">
-            <Input id="deploy-user" value={user} onChange={(e) => setUser(e.target.value)} disabled={running} placeholder="root" />
+            <Input id="deploy-user" className={maskUserInput} value={user} onChange={(e) => setUser(e.target.value)} disabled={running} placeholder="root" />
           </Field>
           <Field label="Password" htmlFor="deploy-pass" required>
             <Input
@@ -199,7 +199,7 @@ export default function DeployKeyDialog({ open, hosts, onClose }: Props) {
                         />
                         <span className="w-40 truncate font-medium">{h.name}</span>
                         <span className="text-muted-foreground w-36 truncate font-mono text-xs">
-                          {(user.trim() || h.user) ? `${user.trim() || h.user}@` : ''}
+                          {(user.trim() || h.user) && <>{maskUser(user.trim() || h.user!)}@</>}
                           {mask(h.hostname ?? h.name)}
                         </span>
                         <span

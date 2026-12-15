@@ -246,7 +246,7 @@ function useTreeCollapsed() {
 /** The folded session tree: one icon per console (and its files), names in tooltips */
 function SessionStrip({ hosts, onExpand }: { hosts?: HostEntry[]; onExpand: () => void }) {
   const { tabs, active, setActive } = useTerminals()
-  const { mask } = useIpMask()
+  const { maskText } = useIpMask()
   const groups = groupConsoles(tabs, hosts)
   const button = (selected: boolean) =>
     cn(
@@ -268,11 +268,11 @@ function SessionStrip({ hosts, onExpand }: { hosts?: HostEntry[]; onExpand: () =
               const title = c.name ?? (i === 0 ? 'console' : `console ${i + 1}`)
               return (
                 <div key={c.key} className="grid gap-0.5">
-                  <button title={`${mask(g.label)} / ${title}`} onClick={() => setActive(c.key)} className={button(active === c.key)}>
+                  <button title={`${maskText(g.label)} / ${title}`} onClick={() => setActive(c.key)} className={button(active === c.key)}>
                     <SquareTerminal className={c.sessionId !== null ? 'text-emerald-500' : 'text-muted-foreground'} />
                   </button>
                   {files && (
-                    <button title={`${mask(g.label)} / ${title} / files`} onClick={() => setActive(files.key)} className={button(active === files.key)}>
+                    <button title={`${maskText(g.label)} / ${title} / files`} onClick={() => setActive(files.key)} className={button(active === files.key)}>
                       <FolderOpen className="text-amber-500" />
                     </button>
                   )}

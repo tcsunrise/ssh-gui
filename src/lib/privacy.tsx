@@ -1,21 +1,28 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
-const STORAGE_KEY = 'hideIps'
 const IPV4 = /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/g
 const IPV6 = /(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/gi
-const IP = new RegExp(`${IPV4.source}|${IPV6.source}`, 'gi')
+/** The user part of `user@host` */
+const USER_AT = /[\w.-]+(?=@)/g
+/** The value of an ssh config `User` line, e.g. `  User root` or `User=root` */
+const USER_DIRECTIVE = /(?<=^\s*User(?:\s+|\s*=\s*))\S+/gi
 /** Frosted-glass look for inputs: the glyphs become a soft blur, the caret stays visible */
 const MASKED_INPUT = 'text-transparent caret-foreground [text-shadow:0_0_7px_var(--foreground)]'
 
-const PrivacyContext = createContext<{ hideIps: boolean; setHideIps: (v: boolean) => void }>({
-  hideIps: false,
-  setHideIps: () => {},
-})
+interface Privacy {
+  hideIps: boolean
+  setHideIps: (v: boolean) => void
+  hideUsers: boolean
+  setHideUsers: (v: boolean) => void
+}
 
-export function PrivacyProvider({ children }: { children: ReactNode }) {
-  const [hideIps, setHideIps] = useState(() => {
+const PrivacyContext = createContext<Privacy>({ hideIps: false, setHideIps: () => {}, hideUsers: false, setHideUsers: () => {} })
+
+/** A privacy switch kept in localStorage */
+function useStoredSwitch(key: string) {
+  const [on, setOn] = useState(() => {
     try {
-      return localStorage.getItem(STORAGE_KEY) === '1'
+      return localStorage.getItem(key) === '1'
     } catch {
       return false
     }
@@ -23,50 +30,89 @@ export function PrivacyProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, hideIps ? '1' : '0')
+      localStorage.setItem(key, on ? '1' : '0')
     } catch {
       // storage unavailable; the choice just won't persist
     }
-  }, [hideIps])
+  }, [key, on])
 
-  return <PrivacyContext.Provider value={{ hideIps, setHideIps }}>{children}</PrivacyContext.Provider>
+  return [on, setOn] as const
+}
+
+export function PrivacyProvider({ children }: { children: ReactNode }) {
+  const [hideIps, setHideIps] = useStoredSwitch('hideIps')
+  const [hideUsers, setHideUsers] = useStoredSwitch('hideUsers')
+  return <PrivacyContext.Provider value={{ hideIps, setHideIps, hideUsers, setHideUsers }}>{children}</PrivacyContext.Provider>
 }
 
 export const usePrivacy = () => useContext(PrivacyContext)
 
-const maskText = (text: string) => text.replace(IPV4, '•••.•••.•••.•••').replace(IPV6, '••••:••••')
+/** What to hide in free text: addresses, the user of `user@host` and of ssh config `User` lines */
+function hiddenPattern(hideIps: boolean, hideUsers: boolean) {
+  const sources = [...(hideIps ? [IPV4.source, IPV6.source] : []), ...(hideUsers ? [USER_AT.source, USER_DIRECTIVE.source] : [])]
+  return sources.length ? new RegExp(sources.join('|'), 'gi') : null
+}
 
 /**
- * Blurs each address in place. The blurred glyphs are a decoy with every digit/hex char swapped,
- * so a screenshot cannot be de-blurred back to the real address.
+ * A blurred stand-in for `secret`. The blurred glyphs are a decoy with every letter and digit swapped,
+ * so a screenshot cannot be de-blurred back to the real text. The real text stays as an invisible
+ * spacer, so hiding and showing never changes the layout.
  */
-function blurIps(text: string): ReactNode {
-  const parts = text.split(IP)
-  const ips = text.match(IP)
-  if (!ips) return text
-  return parts.map((part, i) => (
+function Blurred({ secret }: { secret: string }) {
+  return (
+    // The clipped box gives the blur crisp, highlighter-stroke edges
+    <span className="bg-muted-foreground/15 relative inline-block overflow-hidden rounded-[2px] align-bottom select-none" aria-label="hidden">
+      <span className="invisible">{secret}</span>
+      <span className="text-muted-foreground/50 absolute inset-0 whitespace-nowrap blur-[3px]">
+        {secret.replace(/[0-9]/g, '8').replace(/[a-z]/gi, 'x')}
+      </span>
+    </span>
+  )
+}
+
+/** Blurs each match of `pattern` in place */
+function blurMatches(text: string, pattern: RegExp): ReactNode {
+  const hidden = text.match(pattern)
+  if (!hidden) return text
+  return text.split(pattern).map((part, i) => (
     <Fragment key={i}>
       {part}
-      {i < ips.length && (
-        // The clipped box gives the blur crisp, highlighter-stroke edges
-        <span
-          className="bg-muted-foreground/15 inline-block overflow-hidden rounded-[2px] align-bottom select-none"
-          aria-label="hidden address"
-        >
-          <span className="text-muted-foreground/50 inline-block blur-[3px]">{ips[i].replace(/[0-9a-f]/gi, '8')}</span>
-        </span>
-      )}
+      {i < hidden.length && <Blurred secret={hidden[i]} />}
     </Fragment>
   ))
 }
 
 /**
- * While privacy mode is on: `mask` blurs IP addresses in display text, `maskText` swaps them for dots
- * (for plain-string spots like tooltips), and `maskInput` is a class that frosts an input's text.
+ * Privacy masking, following the Hide IPs and Hide users switches: `mask` blurs addresses and the
+ * user of `user@host` in display text, `maskText` swaps them for dots (for plain-string spots like
+ * tooltips), `maskUser` blurs a bare user name, and `maskInput` / `maskUserInput` are classes that
+ * frost an address or user input's text.
  */
 export function useIpMask() {
-  const { hideIps } = usePrivacy()
-  const mask = useCallback((text: string): ReactNode => (hideIps ? blurIps(text) : text), [hideIps])
-  const maskPlain = useCallback((text: string) => (hideIps ? maskText(text) : text), [hideIps])
-  return { hideIps, mask, maskText: maskPlain, maskInput: hideIps ? MASKED_INPUT : undefined }
+  const { hideIps, hideUsers } = usePrivacy()
+  const mask = useCallback(
+    (text: string): ReactNode => {
+      const pattern = hiddenPattern(hideIps, hideUsers)
+      return pattern ? blurMatches(text, pattern) : text
+    },
+    [hideIps, hideUsers],
+  )
+  const maskPlain = useCallback(
+    (text: string) => {
+      let plain = text
+      if (hideIps) plain = plain.replace(IPV4, '•••.•••.•••.•••').replace(IPV6, '••••:••••')
+      if (hideUsers) plain = plain.replace(USER_AT, '•••').replace(USER_DIRECTIVE, '•••')
+      return plain
+    },
+    [hideIps, hideUsers],
+  )
+  const maskUser = useCallback((user: string): ReactNode => (hideUsers && user ? <Blurred secret={user} /> : user), [hideUsers])
+  return {
+    hideIps,
+    mask,
+    maskText: maskPlain,
+    maskUser,
+    maskInput: hideIps ? MASKED_INPUT : undefined,
+    maskUserInput: hideUsers ? MASKED_INPUT : undefined,
+  }
 }

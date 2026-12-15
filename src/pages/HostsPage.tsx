@@ -68,7 +68,7 @@ export default function HostsPage() {
   const [deployOpen, setDeployOpen] = useState(false)
   const [view, setView] = useViewMode('hosts')
   const { isOpen, toggleGroup } = useCollapsedGroups('hosts:collapsed')
-  const { mask } = useIpMask()
+  const { mask, maskUser } = useIpMask()
 
   const { data: hosts, isLoading, error, refetch } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['hosts'] })
@@ -211,7 +211,11 @@ export default function HostsPage() {
                             {vmBadge(h)}
                           </div>
                           <div className="text-muted-foreground truncate font-mono text-xs">
-                            {h.user ? `${h.user}@` : ''}
+                            {h.user && (
+                              <>
+                                {maskUser(h.user)}@
+                              </>
+                            )}
                             {mask(h.hostname ?? h.name)}
                             {h.port && h.port !== 22 ? `:${h.port}` : ''}
                           </div>
@@ -247,7 +251,7 @@ export default function HostsPage() {
                   {h.proxy_jump && <Badge className="ml-2">via {mask(h.proxy_jump)}</Badge>}
                 </TableCell>
                 <TableCell>{h.hostname ? mask(h.hostname) : '-'}</TableCell>
-                <TableCell>{h.user ?? '-'}</TableCell>
+                <TableCell>{h.user ? maskUser(h.user) : '-'}</TableCell>
                 <TableCell>{h.port ?? 22}</TableCell>
                 <TableCell className="text-muted-foreground">{h.group?.trim() || '-'}</TableCell>
                 <TableCell className="text-muted-foreground max-w-40 truncate" title={h.identity_file}>

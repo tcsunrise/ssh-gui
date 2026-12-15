@@ -38,7 +38,7 @@ const aliasFor = (template: string, ip: string, index: number) =>
 
 export default function ImportDialog({ open, importing, onClose, onImport }: Props) {
   const [form, setForm] = useState<Shared>(initial)
-  const { mask, maskInput } = useIpMask()
+  const { mask, maskInput, maskUserInput } = useIpMask()
 
   useEffect(() => {
     if (open) setForm(initial)
@@ -117,7 +117,7 @@ export default function ImportDialog({ open, importing, onClose, onImport }: Pro
           </Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="User" htmlFor="imp-user">
-              <Input id="imp-user" value={form.user} onChange={(e) => set('user', e.target.value)} placeholder="root" />
+              <Input id="imp-user" className={maskUserInput} value={form.user} onChange={(e) => set('user', e.target.value)} placeholder="root" />
             </Field>
             <Field label="Port" htmlFor="imp-port">
               <Input id="imp-port" type="number" value={form.port} onChange={(e) => set('port', e.target.value)} placeholder="22" />
