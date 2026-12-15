@@ -40,7 +40,7 @@ export default function CloneVmDialog(props: { vm: VmInfo; vms: VmInfo[]; login:
   const { vm, vms, login, hosts, onClose } = props
   const queryClient = useQueryClient()
   const { open } = useTerminals()
-  const { mask, maskInput } = useIpMask()
+  const { mask, maskText, maskInput } = useIpMask()
   const [name, setName] = useState(() => cloneName(vm.name, vms))
   const [linked, setLinked] = useState(true)
   const [ip, setIp] = useState('')
@@ -154,11 +154,11 @@ export default function CloneVmDialog(props: { vm: VmInfo; vms: VmInfo[]; login:
                     ? errorText(suggest.error)
                     : suggest.data && (
                         <>
-                          Network {suggest.data.network} · in use: {suggest.data.used.map(mask).join(', ') || 'none'}
+                          Network {suggest.data.network} · in use: {suggest.data.used.map(maskText).join(', ') || 'none'}
                         </>
                       )
               }
-              error={taken ? `${mask(ip)} is already in use` : undefined}
+              error={taken ? `${maskText(ip)} is already in use` : undefined}
             >
               <div className="flex gap-2">
                 <Input value={ip} className={cn('font-mono', maskInput)} aria-invalid={taken || (!!ip && !IPV4.test(ip))} onChange={(e) => setIp(e.target.value.trim())} />

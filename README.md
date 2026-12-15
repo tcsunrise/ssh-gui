@@ -2,6 +2,24 @@
 
 A desktop app for managing `~/.ssh/config`, SSH keys and `known_hosts`, with a built-in SSH terminal and SFTP file browser. Local VirtualBox VMs can be started, snapshotted and synced into the SSH config through VBoxManage. Consoles can be shared with Claude Code through a local MCP server (Settings → Claude). Built with Tauri 2, React and shadcn/ui.
 
+## Screenshots
+
+SSH hosts from `~/.ssh/config`, with IPs and user names hidden for screen sharing:
+
+![SSH hosts](docs/screenshots/hosts.png)
+
+Built-in SSH terminal docked under the page, with consoles grouped by connection:
+
+![SSH terminal](docs/screenshots/terminal.png)
+
+SFTP file browser over the same connection: multi-select, download, upload by drag and drop:
+
+![SFTP file browser](docs/screenshots/sftp.png)
+
+Share consoles with Claude Code through the local MCP server:
+
+![Claude bridge settings](docs/screenshots/claude-bridge.png)
+
 ## Tech stack
 
 | Layer | Technology |
