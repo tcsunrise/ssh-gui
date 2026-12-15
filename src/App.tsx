@@ -21,10 +21,10 @@ const queryClient = new QueryClient({
 
 const NAV = [
   { to: '/', label: 'Hosts', icon: Monitor },
+  { to: '/virtualbox', label: 'VirtualBox', icon: Box },
   { to: '/keys', label: 'Keys', icon: KeyRound },
   { to: '/known-hosts', label: 'Known Hosts', icon: ShieldCheck },
   { to: '/files', label: 'Local Files', icon: FileText },
-  { to: '/virtualbox', label: 'VirtualBox', icon: Box },
 ]
 
 /** A boolean preference kept in localStorage */
@@ -92,7 +92,7 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose
 
   return (
-    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r py-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-52 px-4')}>
+    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r py-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-44 px-3')}>
       <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between pl-2')}>
         {!collapsed && (
           <span className="flex items-center gap-2 font-semibold">
