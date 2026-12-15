@@ -10,6 +10,7 @@ import {
   History,
   Info,
   Link2,
+  Loader2,
   MoreHorizontal,
   Pause,
   Plus,
@@ -259,6 +260,8 @@ export default function VirtualBoxPage() {
   const [details, setDetails] = useState<{ id: string; tab: VmTab } | null>(null)
   const [addingHost, setAddingHost] = useState<VmInfo | null>(null)
   const [cloning, setCloning] = useState<VmInfo | null>(null)
+  /** VMs (by id) and groups (by `group:<name>`) with an action in flight, and what started it */
+  const [busy, setBusy] = useState<Map<string, 'power' | 'connect'>>(new Map())
 
   const {
     status: { data: status },
@@ -268,11 +271,21 @@ export default function VirtualBoxPage() {
   useVmGroupSync(hosts, vms)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['vms'] })
 
+  /** Mark `keys` busy while `fn` runs and until the list shows its outcome, so buttons are not clicked twice */
+  const withBusy = async (keys: string[], kind: 'power' | 'connect', fn: () => Promise<unknown>) => {
+    setBusy((m) => new Map([...m, ...keys.map((k) => [k, kind] as const)]))
+    try {
+      await fn()
+    } finally {
+      await refresh()
+      setBusy((m) => new Map([...m].filter(([k]) => !keys.includes(k))))
+    }
+  }
+
   const power = useMutation({
-    mutationFn: ({ vm, action }: { vm: VmInfo; action: VmAction }) => vboxPower(vm.id, action),
+    mutationFn: ({ vm, action }: { vm: VmInfo; action: VmAction }) => withBusy([vm.id], 'power', () => vboxPower(vm.id, action)),
     onSuccess: (_, { vm, action }) => toast.success(`${LABEL[action]}: ${vm.name}`),
     onError: (e, { vm, action }) => toast.error(`${LABEL[action]} ${vm.name} failed: ${errorText(e)}`),
-    onSettled: refresh,
   })
 
   const link = useMutation({
@@ -308,16 +321,18 @@ export default function VirtualBoxPage() {
   const connect = async (vm: VmInfo, alias: string) => {
     if (vm.state === 'running') return open(alias)
     const id = toast.loading(`Starting ${vm.name}…`)
-    try {
-      await vboxPower(vm.id, vm.state === 'paused' ? 'resume' : 'start_headless')
-      refresh()
-      toast.loading(`Waiting for ${alias} to accept SSH…`, { id })
-      await waitTcp(alias, BOOT_WAIT_SECS)
-      toast.success(`${vm.name} is up`, { id })
-      open(alias)
-    } catch (e) {
-      toast.error(errorText(e), { id })
-    }
+    await withBusy([vm.id], 'connect', async () => {
+      try {
+        await vboxPower(vm.id, vm.state === 'paused' ? 'resume' : 'start_headless')
+        refresh()
+        toast.loading(`Waiting for ${alias} to accept SSH…`, { id })
+        await waitTcp(alias, BOOT_WAIT_SECS)
+        toast.success(`${vm.name} is up`, { id })
+        open(alias)
+      } catch (e) {
+        toast.error(errorText(e), { id })
+      }
+    })
   }
 
   /** Apply `action` to every VM of a group it applies to, one after another */
@@ -327,14 +342,15 @@ export default function VirtualBoxPage() {
     if (!targets.length) return toast.info(`${label}: nothing to do in ${name}`)
     const id = toast.loading(`${label} ${targets.length} VM(s) in ${name}…`)
     const failed: string[] = []
-    for (const vm of targets) {
-      try {
-        await vboxPower(vm.id, action)
-      } catch (e) {
-        failed.push(`${vm.name}: ${errorText(e)}`)
+    await withBusy([`group:${name}`, ...targets.map((v) => v.id)], 'power', async () => {
+      for (const vm of targets) {
+        try {
+          await vboxPower(vm.id, action)
+        } catch (e) {
+          failed.push(`${vm.name}: ${errorText(e)}`)
+        }
       }
-    }
-    refresh()
+    })
     if (failed.length) toast.error(`${label} in ${name}: ${failed.length} failed\n${failed.join('\n')}`, { id })
     else toast.success(`${label}: ${targets.map((v) => v.name).join(', ')}`, { id })
   }
@@ -347,6 +363,7 @@ export default function VirtualBoxPage() {
   const renderRow = (vm: VmInfo) => {
     const host = hostFor(vm, hosts)
     const stopped = vm.state !== 'running' && vm.state !== 'paused'
+    const pending = busy.get(vm.id)
     return (
       <TableRow key={vm.id}>
         <TableCell>
@@ -402,9 +419,10 @@ export default function VirtualBoxPage() {
                 variant="ghost"
                 size="icon-sm"
                 title={stopped ? `Start ${vm.name} and open a console on ${host.alias}` : `Open a console on ${host.alias}`}
+                disabled={!!pending}
                 onClick={() => connect(vm, host.alias)}
               >
-                <SquareTerminal />
+                {pending === 'connect' ? <Loader2 className="animate-spin" /> : <SquareTerminal />}
               </Button>
             )}
             {host && (
@@ -413,8 +431,8 @@ export default function VirtualBoxPage() {
               </Button>
             )}
             {stopped && (
-              <Button variant="ghost" size="icon-sm" title="Start (headless)" onClick={() => act(vm, 'start_headless')}>
-                <Play />
+              <Button variant="ghost" size="icon-sm" title="Start (headless)" disabled={!!pending} onClick={() => act(vm, 'start_headless')}>
+                {pending === 'power' ? <Loader2 className="animate-spin" /> : <Play />}
               </Button>
             )}
             <PowerMenu vm={vm} onAction={(action) => act(vm, action)} onOpen={(tab) => setDetails({ id: vm.id, tab })} onClone={() => setCloning(vm)} />
@@ -469,6 +487,7 @@ export default function VirtualBoxPage() {
               <TableBody>
                 {sections.map((section) => {
                   const running = section.vms.filter((v) => isOn(v.state)).length
+                  const groupBusy = busy.has(`group:${section.name}`)
                   return (
                     <Fragment key={section.name}>
                       <TableRow className="bg-muted/30 hover:bg-muted/30">
@@ -484,13 +503,20 @@ export default function VirtualBoxPage() {
                               {running}/{section.vms.length} running
                             </span>
                             <div className="ml-auto flex items-center gap-0.5">
-                              <Button variant="ghost" size="sm" title={`Start every stopped VM in ${section.name} (headless)`} onClick={() => runGroup(section.name, 'start_headless', section.vms)}>
-                                <Play /> Start all
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                title={`Start every stopped VM in ${section.name} (headless)`}
+                                disabled={groupBusy}
+                                onClick={() => runGroup(section.name, 'start_headless', section.vms)}
+                              >
+                                {groupBusy ? <Loader2 className="animate-spin" /> : <Play />} Start all
                               </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 title={`Shut down every running VM in ${section.name}`}
+                                disabled={groupBusy}
                                 onClick={() => setGroupConfirm({ name: section.name, action: 'acpi_shutdown', vms: section.vms })}
                               >
                                 <Power /> Shut down all
@@ -500,6 +526,7 @@ export default function VirtualBoxPage() {
                                 size="icon-sm"
                                 className="text-destructive"
                                 title={`Power off every running VM in ${section.name}`}
+                                disabled={groupBusy}
                                 onClick={() => setGroupConfirm({ name: section.name, action: 'poweroff', vms: section.vms })}
                               >
                                 <Zap />
