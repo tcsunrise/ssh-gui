@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Box, EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal } from 'lucide-react'
@@ -153,6 +153,30 @@ function MenuBar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
   )
 }
 
+/** Pages that work with hosts and so show the terminal panel; the others hide it */
+const TERMINAL_PAGES = ['/', '/virtualbox']
+
+/** Page on top, terminal panel docked below it, status bar at the bottom */
+function Workspace() {
+  const showTerminal = TERMINAL_PAGES.includes(useLocation().pathname)
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <main className="min-h-0 flex-1 overflow-auto p-8">
+        <Routes>
+          <Route path="/" element={<HostsPage />} />
+          <Route path="/keys" element={<KeysPage />} />
+          <Route path="/known-hosts" element={<KnownHostsPage />} />
+          <Route path="/files" element={<FilesPage />} />
+          <Route path="/virtualbox" element={<VirtualBoxPage />} />
+        </Routes>
+      </main>
+      {/* Kept mounted everywhere so sessions and the Claude bridge keep running */}
+      <TerminalPanel hidden={!showTerminal} />
+      {showTerminal && <TerminalBar />}
+    </div>
+  )
+}
+
 export default function App() {
   const [dark, setDark] = useDarkMode()
 
@@ -165,20 +189,7 @@ export default function App() {
               <MenuBar dark={dark} setDark={setDark} />
               <div className="flex min-h-0 flex-1">
                 <Sidebar dark={dark} setDark={setDark} />
-                {/* Page on top, terminal panel docked below it, status bar at the bottom */}
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <main className="min-h-0 flex-1 overflow-auto p-8">
-                    <Routes>
-                      <Route path="/" element={<HostsPage />} />
-                      <Route path="/keys" element={<KeysPage />} />
-                      <Route path="/known-hosts" element={<KnownHostsPage />} />
-                      <Route path="/files" element={<FilesPage />} />
-                      <Route path="/virtualbox" element={<VirtualBoxPage />} />
-                    </Routes>
-                  </main>
-                  <TerminalPanel />
-                  <TerminalBar />
-                </div>
+                <Workspace />
               </div>
             </div>
           </TerminalsProvider>

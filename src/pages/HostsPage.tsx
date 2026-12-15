@@ -1,9 +1,23 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ClipboardCopy, Import, KeySquare, Pencil, Plus, RefreshCw, SquareTerminal, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge, Card, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/display'
+import {
+  Badge,
+  Card,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/display'
 import PageHeader from '@/components/PageHeader'
 import HostDialog from '@/components/HostDialog'
 import ConfirmDialog from '@/components/ConfirmDialog'
@@ -33,9 +47,20 @@ function groupHosts(hosts: HostEntry[]) {
     .map(([name, hosts]) => ({ name, hosts }))
 }
 
+/** Group filter values besides a group name */
+const ALL_GROUPS = '__all__'
+const NO_GROUP = '__none__'
+
+/** Whether `h` contains the search text `q` (lowercase) and is in `group` */
+function matches(h: HostEntry, q: string, group: string) {
+  if (group !== ALL_GROUPS && (h.group?.trim() || NO_GROUP) !== group) return false
+  return [h.name, h.hostname, h.user, String(h.port ?? 22), h.identity_file].some((v) => v?.toLowerCase().includes(q))
+}
+
 export default function HostsPage() {
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
+  const [group, setGroup] = useState(ALL_GROUPS)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<HostEntry>()
   const [deleting, setDeleting] = useState<string>()
@@ -85,12 +110,12 @@ export default function HostsPage() {
   const editingVm = editing && vmForHost(editing, hosts, vms)
 
   const q = query.trim().toLowerCase()
-  const filtered = (hosts ?? []).filter((h) =>
-    [h.name, h.hostname, h.user, h.group].some((v) => v?.toLowerCase().includes(q)),
-  )
+  const filtered = (hosts ?? []).filter((h) => matches(h, q, group))
+  // Cards are sectioned by group; the table lists `filtered` flat with a Group column
   const sections = groupHosts(filtered)
   // Without any groups, skip the section headers entirely
   const grouped = sections.some((s) => s.name !== UNGROUPED)
+  const groupNames = groupHosts(hosts ?? []).map((s) => s.name).filter((n) => n !== UNGROUPED)
 
   const openDialog = (host?: HostEntry) => {
     setEditing(host)
@@ -99,16 +124,16 @@ export default function HostsPage() {
 
   const actions = (h: HostEntry) => (
     <>
-      <Button variant="ghost" size="icon" title="Connect" onClick={() => openSession(h.name)}>
+      <Button variant="ghost" size="icon-sm" title="Connect" onClick={() => openSession(h.name)}>
         <SquareTerminal />
       </Button>
-      <Button variant="ghost" size="icon" title={`Copy "ssh ${h.name}"`} onClick={() => copyText(`ssh ${h.name}`, 'Command')}>
+      <Button variant="ghost" size="icon-sm" title={`Copy "ssh ${h.name}"`} onClick={() => copyText(`ssh ${h.name}`, 'Command')}>
         <ClipboardCopy />
       </Button>
-      <Button variant="ghost" size="icon" title="Edit" onClick={() => openDialog(h)}>
+      <Button variant="ghost" size="icon-sm" title="Edit" onClick={() => openDialog(h)}>
         <Pencil />
       </Button>
-      <Button variant="ghost" size="icon" title="Delete" onClick={() => setDeleting(h.name)}>
+      <Button variant="ghost" size="icon-sm" title="Delete" onClick={() => setDeleting(h.name)}>
         <Trash2 />
       </Button>
     </>
@@ -119,7 +144,7 @@ export default function HostsPage() {
     return vm && <VmBadge vm={vm} className={className} />
   }
 
-  const empty = q ? 'No matching hosts' : 'No hosts configured yet'
+  const empty = q || group !== ALL_GROUPS ? 'No matching hosts' : 'No hosts configured yet'
 
   return (
     <>
@@ -142,10 +167,25 @@ export default function HostsPage() {
       <ListToolbar
         query={query}
         onQueryChange={setQuery}
-        placeholder="Search alias, address, user or group"
+        placeholder="Search anything"
         view={view}
         onViewChange={setView}
-      />
+      >
+        <Select value={group} onValueChange={setGroup}>
+          <SelectTrigger className="w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_GROUPS}>All groups</SelectItem>
+            {groupNames.map((g) => (
+              <SelectItem key={g} value={g}>
+                {g}
+              </SelectItem>
+            ))}
+            <SelectItem value={NO_GROUP}>{UNGROUPED}</SelectItem>
+          </SelectContent>
+        </Select>
+      </ListToolbar>
 
       {isLoading ? (
         <p className="text-muted-foreground">Loading…</p>
@@ -192,43 +232,36 @@ export default function HostsPage() {
               <TableHead>Alias</TableHead>
               <TableHead>Address</TableHead>
               <TableHead>User</TableHead>
-              <TableHead>Port</TableHead>
+              <TableHead className="w-24">Port</TableHead>
+              <TableHead className="w-40">Group</TableHead>
               <TableHead>Identity File</TableHead>
-              <TableHead className="w-36" />
+              <TableHead className="w-32">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sections.map((s) => (
-              <Fragment key={s.name}>
-                {grouped && (
-                  <TableRow className="bg-muted/30 hover:bg-muted/30">
-                    <TableCell colSpan={6} className="py-1.5">
-                      <GroupHeader name={s.name} count={s.hosts.length} open={isOpen(s.name)} onToggle={() => toggleGroup(s.name)} />
-                    </TableCell>
-                  </TableRow>
-                )}
-                {(!grouped || isOpen(s.name)) &&
-                  s.hosts.map((h) => (
-                    <TableRow key={h.name}>
-                      <TableCell className={cn(grouped && 'pl-8')}>
-                        <span className="font-medium">{h.name}</span>
-                        {vmBadge(h, 'ml-2')}
-                        {h.proxy_jump && <Badge className="ml-2">via {mask(h.proxy_jump)}</Badge>}
-                      </TableCell>
-                      <TableCell>{h.hostname ? mask(h.hostname) : '-'}</TableCell>
-                      <TableCell>{h.user ?? '-'}</TableCell>
-                      <TableCell>{h.port ?? 22}</TableCell>
-                      <TableCell className="text-muted-foreground max-w-40 truncate" title={h.identity_file}>
-                        {h.identity_file?.split(/[\\/]/).pop() ?? '-'}
-                      </TableCell>
-                      <TableCell className="text-right whitespace-nowrap">{actions(h)}</TableCell>
-                    </TableRow>
-                  ))}
-              </Fragment>
+            {filtered.map((h) => (
+              <TableRow key={h.name}>
+                <TableCell>
+                  <span className="font-medium">{h.name}</span>
+                  {vmBadge(h, 'ml-2')}
+                  {h.proxy_jump && <Badge className="ml-2">via {mask(h.proxy_jump)}</Badge>}
+                </TableCell>
+                <TableCell>{h.hostname ? mask(h.hostname) : '-'}</TableCell>
+                <TableCell>{h.user ?? '-'}</TableCell>
+                <TableCell>{h.port ?? 22}</TableCell>
+                <TableCell className="text-muted-foreground">{h.group?.trim() || '-'}</TableCell>
+                <TableCell className="text-muted-foreground max-w-40 truncate" title={h.identity_file}>
+                  {h.identity_file?.split(/[\\/]/).pop() ?? '-'}
+                </TableCell>
+                <TableCell>
+                  {/* Pull the first icon in line with the header text */}
+                  <div className="-ml-2 flex">{actions(h)}</div>
+                </TableCell>
+              </TableRow>
             ))}
             {filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-muted-foreground h-24 text-center">
+                <TableCell colSpan={7} className="text-muted-foreground h-24 text-center">
                   {empty}
                 </TableCell>
               </TableRow>
