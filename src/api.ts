@@ -25,6 +25,11 @@ export const saveHost = (original: string | null, entry: HostEntry) =>
   invoke<void>('save_host', { original, entry })
 export const deleteHost = (name: string) => invoke<void>('delete_host', { name })
 
+/** The login password saved for an alias in the OS credential store */
+export const passwordGet = (alias: string) => invoke<string | null>('password_get', { alias })
+/** Save the alias's password; empty or null forgets it */
+export const passwordSet = (alias: string, password: string | null) => invoke<void>('password_set', { alias, password })
+
 export interface ImportResult {
   added: number
   skipped: string[]

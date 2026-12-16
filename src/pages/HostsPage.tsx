@@ -25,7 +25,7 @@ import ImportDialog from '@/components/ImportDialog'
 import DeployKeyDialog from '@/components/DeployKeyDialog'
 import ListToolbar, { EmptyState, cardGrid } from '@/components/ListToolbar'
 import { useViewMode } from '@/components/ViewToggle'
-import { deleteHost, importHosts, listHosts, saveHost, type HostEntry } from '@/api'
+import { deleteHost, importHosts, listHosts, passwordSet, saveHost, type HostEntry } from '@/api'
 import { cn, copyText, errorText } from '@/lib/utils'
 import { useIpMask } from '@/lib/privacy'
 import { useTerminals } from '@/lib/terminals'
@@ -96,7 +96,10 @@ export default function HostsPage() {
   })
 
   const remove = useMutation({
-    mutationFn: deleteHost,
+    mutationFn: async (name: string) => {
+      await deleteHost(name)
+      await passwordSet(name, null).catch(() => {})
+    },
     onSuccess: () => {
       refresh()
       toast.success('Deleted')

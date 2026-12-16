@@ -5,7 +5,8 @@
 //! keys are checked against `~/.ssh/known_hosts`, and authentication tries the
 //! ssh-agent, identity files, keyboard-interactive and password in turn.
 //! Prompts (host key confirmation, passphrases, passwords) are answered inside
-//! the terminal itself, the way the `ssh` command does it.
+//! the terminal itself, the way the `ssh` command does it; a password saved for
+//! the alias (see [`passwords`](crate::passwords)) is tried before asking.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -169,6 +170,8 @@ impl Term {
 
 /// One hop of the connection: the target itself or a ProxyJump host
 struct Hop {
+    /// The name it was reached by, which keys its saved password
+    alias: String,
     host: String,
     port: u16,
     user: String,
@@ -248,6 +251,7 @@ fn hop_for(alias: &str, user: Option<&str>, port: Option<u16>) -> Result<Hop, St
         ));
     }
     Ok(Hop {
+        alias: alias.to_string(),
         host: config.hostname.clone(),
         port: port.unwrap_or(config.port),
         user: user.map(String::from).or_else(|| config.user.clone()).unwrap_or_else(local_user),
@@ -310,9 +314,54 @@ struct Auth<'a> {
     hop: &'a Hop,
     /// What the server said it still accepts; `None` before the first answer
     methods: Option<MethodSet>,
+    /// The saved password, taken (and so tried at most once) by the first password prompt
+    saved: Option<String>,
+    /// The last password the user typed, offered for saving once the login succeeds
+    typed: Option<String>,
 }
 
 impl Auth<'_> {
+    /// The saved password for a hidden password prompt, once; announced in place of typing
+    fn take_saved(&mut self, prompt: &str, echo: bool) -> Option<String> {
+        if echo || !prompt.to_ascii_lowercase().contains("password") {
+            return None;
+        }
+        let password = self.saved.take()?;
+        self.term.write(&format!("{prompt}\x1b[2m(saved password)\x1b[0m\r\n"));
+        Some(password)
+    }
+
+    /// Ask for a hidden password prompt, remembering a password the user typed
+    async fn ask_secret(&mut self, prompt: &str, echo: bool) -> Option<String> {
+        let answer = self.term.read_line(prompt, echo).await?;
+        if !echo && prompt.to_ascii_lowercase().contains("password") {
+            self.typed = Some(answer.clone());
+        }
+        Some(answer)
+    }
+
+    /// After a login with a typed password, offer to keep it for next time
+    /// (unless the user asked never to be offered for this host)
+    async fn offer_to_save(&mut self) {
+        let Some(password) = self.typed.take().filter(|p| !p.is_empty()) else { return };
+        let alias = &self.hop.alias;
+        if crate::passwords::never_ask(alias) {
+            return;
+        }
+        let prompt = format!("Remember the password for {alias} (y/N/never)? ");
+        let answer = self.term.read_line(&prompt, true).await.unwrap_or_default().trim().to_ascii_lowercase();
+        let result = match answer.as_str() {
+            "y" | "yes" => crate::passwords::set(alias, &password).map(|()| "Password saved to the system credential store."),
+            "never" => crate::passwords::set_never_ask(alias, true)
+                .map(|()| "Won't ask again for this host. Saving a password in its host settings undoes this."),
+            _ => return,
+        };
+        match result {
+            Ok(note) => self.term.write(&format!("\x1b[2m{note}\x1b[0m\r\n")),
+            Err(e) => self.term.error(&format!("Could not save: {e}")),
+        }
+    }
+
     fn allows(&self, kind: MethodKind) -> bool {
         self.methods.as_ref().is_none_or(|m| m.contains(&kind))
     }
@@ -424,8 +473,13 @@ impl Auth<'_> {
                             self.term.write(&format!("{}\r\n", text.replace('\n', "\r\n")));
                         }
                         let mut answers = Vec::new();
+                        let single = prompts.len() == 1;
                         for p in prompts {
-                            let Some(answer) = self.term.read_line(&p.prompt, p.echo).await else {
+                            let saved = if single { self.take_saved(&p.prompt, p.echo) } else { None };
+                            let Some(answer) = (match saved {
+                                Some(password) => Some(password),
+                                None => self.ask_secret(&p.prompt, p.echo).await,
+                            }) else {
                                 return Ok(false);
                             };
                             answers.push(answer);
@@ -445,7 +499,13 @@ impl Auth<'_> {
             if !self.allows(MethodKind::Password) {
                 break;
             }
-            let Some(password) = self.term.read_line(&prompt, false).await else { return Ok(false) };
+            let password = match self.take_saved(&prompt, false) {
+                Some(password) => password,
+                None => match self.ask_secret(&prompt, false).await {
+                    Some(password) => password,
+                    None => return Ok(false),
+                },
+            };
             let r = self.handle.authenticate_password(&self.hop.user, password).await.map_err(|e| e.to_string())?;
             if self.settle(r) {
                 return Ok(true);
@@ -462,6 +522,7 @@ impl Auth<'_> {
             || self.keyboard_interactive().await?
             || self.password().await?;
         if ok {
+            self.offer_to_save().await;
             Ok(())
         } else {
             Err(format!("{}@{}: Permission denied.", self.hop.user, self.hop.host))
@@ -516,7 +577,8 @@ async fn connect(term: &Arc<Term>, hops: &[Hop]) -> Result<Vec<Handle<Client>>, 
             russh::Error::UnknownKey => "Host key verification failed.".to_string(),
             e => format!("ssh: {}: {e}", hop.host),
         })?;
-        Auth { handle: &mut handle, term, hop, methods: None }.run().await?;
+        let saved = crate::passwords::get(&hop.alias);
+        Auth { handle: &mut handle, term, hop, methods: None, saved, typed: None }.run().await?;
         handles.push(handle);
     }
     Ok(handles)

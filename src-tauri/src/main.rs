@@ -7,6 +7,7 @@ mod deploy;
 mod files;
 mod keys;
 mod known_hosts;
+mod passwords;
 mod sftp;
 mod shell;
 mod ssh_config;
@@ -60,6 +61,8 @@ fn main() {
             files::read_ssh_file,
             files::reveal_ssh_file,
             deploy::deploy_key,
+            passwords::password_get,
+            passwords::password_set,
             bridge::bridge_status,
             bridge::bridge_update,
             bridge::bridge_regenerate_token,

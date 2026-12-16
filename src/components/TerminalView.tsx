@@ -4,7 +4,7 @@ import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { shellClose, shellOpen, shellResize, shellWrite } from '@/api'
+import { passwordGet, shellClose, shellOpen, shellResize, shellWrite } from '@/api'
 import { errorText } from '@/lib/utils'
 
 /** Backgrounds also used by the panel around the terminal (see TerminalPanel) */
@@ -59,6 +59,10 @@ const DARK_THEME = {
   brightWhite: '#ffffff',
 }
 
+/** A sudo password prompt at the end of the line, in English ("[sudo] password for tc:") or localized */
+const SUDO_PROMPT = /\[sudo\].*[:：]\s*$/
+const SUDO_HINT = '  🔑 Press Enter to paste saved password'
+
 export const currentTheme = () => (document.documentElement.classList.contains('dark') ? DARK_THEME : LIGHT_THEME)
 
 interface Props {
@@ -109,6 +113,35 @@ export default function TerminalView({ alias, visible, cwd, lazy, onSessionChang
     let ended = false
     let disposed = false
 
+    /** The saved password on offer at a sudo prompt; its hint is drawn after the cursor */
+    let offered: string | null = null
+    /** Bumped by new output so a slow password lookup for an older prompt is dropped */
+    let lookup = 0
+
+    const textBeforeCursor = () => {
+      const buf = term.buffer.active
+      return buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true, 0, buf.cursorX) ?? ''
+    }
+    // Save the cursor, draw or erase the rest of the line, restore: the remote shell never sees it
+    const clearOffer = () => {
+      if (offered === null) return
+      offered = null
+      term.write('\x1b7\x1b[K\x1b8')
+    }
+    const offerSavedPassword = () => {
+      if (offered !== null || !SUDO_PROMPT.test(textBeforeCursor())) return
+      const ticket = ++lookup
+      passwordGet(alias)
+        .then((password) => {
+          if (!password || disposed || id === null || ticket !== lookup || !SUDO_PROMPT.test(textBeforeCursor())) return
+          offered = password
+          // Cut to the room left (the key icon is two cells wide) so the hint never wraps onto a line `clearOffer` would not erase
+          const room = term.cols - term.buffer.active.cursorX - 2
+          term.write(`\x1b7\x1b[2m${SUDO_HINT.slice(0, Math.max(0, room))}\x1b[0m\x1b8`)
+        })
+        .catch(() => {})
+    }
+
     const paste = () =>
       readText()
         .then((text) => {
@@ -126,7 +159,10 @@ export default function TerminalView({ alias, visible, cwd, lazy, onSessionChang
       term.write(`\x1b[2mConnecting to ${alias}...\x1b[0m\r\n`)
       const onData = new Channel<ArrayBuffer | number[]>()
       onData.onmessage = (data) => {
-        if (!disposed) term.write(new Uint8Array(data))
+        if (disposed) return
+        clearOffer()
+        lookup++
+        term.write(new Uint8Array(data), offerSavedPassword)
       }
       const onExit = new Channel<number | null>()
       onExit.onmessage = (code) => {
@@ -157,6 +193,12 @@ export default function TerminalView({ alias, visible, cwd, lazy, onSessionChang
     }
 
     term.onData((data) => {
+      // Enter at a sudo prompt sends the saved password; any other key dismisses the offer
+      if (offered !== null && id !== null) {
+        const password = offered
+        clearOffer()
+        if (data === '\r') return shellWrite(id, password + '\r')
+      }
       if (id !== null) shellWrite(id, data)
       else if (ended && data === '\r') {
         term.reset()
