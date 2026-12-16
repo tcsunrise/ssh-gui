@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Channel } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -6,6 +6,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { ContextMenu } from 'radix-ui'
 import { toast } from 'sonner'
 import {
+  ArrowDown,
   ArrowUp,
   ChevronRight,
   Download,
@@ -114,6 +115,54 @@ function ToolButton({ title, onClick, disabled, children }: { title: string; onC
     >
       {children}
     </button>
+  )
+}
+
+type SortKey = 'name' | 'size' | 'modified'
+interface Sort {
+  key: SortKey
+  desc: boolean
+}
+
+const SORT_STORAGE = 'sftp:sort'
+
+function loadSort(): Sort {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SORT_STORAGE) ?? '')
+    if (['name', 'size', 'modified'].includes(saved?.key)) return { key: saved.key, desc: !!saved.desc }
+  } catch {
+    // Nothing saved yet, or storage is unavailable
+  }
+  return { key: 'name', desc: false }
+}
+
+/** Folders first, then by the chosen column; ties fall back to the name */
+function sortFiles(files: RemoteFile[], { key, desc }: Sort) {
+  const byName = (a: RemoteFile, b: RemoteFile) => a.name.localeCompare(b.name, undefined, { numeric: true })
+  const value = (f: RemoteFile) => (key === 'size' ? (f.is_dir ? 0 : f.size) : (f.modified ?? 0))
+  return [...files].sort((a, b) => {
+    if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1
+    const order = key === 'name' ? byName(a, b) : value(a) - value(b) || byName(a, b)
+    return desc ? -order : order
+  })
+}
+
+/** A column header that sorts by its column; clicking the active one flips the direction */
+function SortHeader(props: { label: string; column: SortKey; sort: Sort; onSort: (sort: Sort) => void; className?: string; right?: boolean }) {
+  const { label, column, sort, onSort, className, right } = props
+  const active = sort.key === column
+  const Arrow = sort.desc ? ArrowDown : ArrowUp
+  return (
+    <th className={className} aria-sort={active ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+      <button
+        title={`Sort by ${label.toLowerCase()}`}
+        onClick={() => onSort({ key: column, desc: active ? !sort.desc : column !== 'name' })}
+        className={cn('hover:text-foreground inline-flex items-center gap-1 transition-colors', right && 'flex-row-reverse', active && 'text-foreground')}
+      >
+        {label}
+        <Arrow className={cn('size-3', !active && 'invisible')} />
+      </button>
+    </th>
   )
 }
 
@@ -238,7 +287,18 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
   /** Where a drag from the desktop would upload to; `null` when not dragging over */
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [pendingUpload, setPendingUpload] = useState<PendingUpload | null>(null)
+  const [sort, setSort] = useState<Sort>(loadSort)
   const rootRef = useRef<HTMLDivElement>(null)
+  const sorted = useMemo(() => sortFiles(files, sort), [files, sort])
+
+  const changeSort = (next: Sort) => {
+    setSort(next)
+    try {
+      localStorage.setItem(SORT_STORAGE, JSON.stringify(next))
+    } catch {
+      // Not remembered; the order still applies for now
+    }
+  }
 
   const load = useCallback(
     async (dir: string) => {
@@ -326,8 +386,8 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
 
   const clickRow = (file: RemoteFile, e: MouseEvent) => {
     if (e.shiftKey && anchor) {
-      const [from, to] = [files.findIndex((f) => f.path === anchor), files.findIndex((f) => f.path === file.path)]
-      const range = files.slice(Math.min(from, to), Math.max(from, to) + 1).map((f) => f.path)
+      const [from, to] = [sorted.findIndex((f) => f.path === anchor), sorted.findIndex((f) => f.path === file.path)]
+      const range = sorted.slice(Math.min(from, to), Math.max(from, to) + 1).map((f) => f.path)
       setSelected(new Set(e.ctrlKey || e.metaKey ? [...selected, ...range] : range))
       return
     }
@@ -466,14 +526,14 @@ export default function SftpBrowser({ sessionId, visible, onOpenTerminal }: Prop
               <table className="w-full text-sm">
                 <thead className="bg-background text-muted-foreground sticky top-0 text-left text-xs">
                   <tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:font-medium">
-                    <th>Name</th>
-                    <th className="w-24 text-right">Size</th>
-                    <th className="w-44">Modified</th>
+                    <SortHeader label="Name" column="name" sort={sort} onSort={changeSort} />
+                    <SortHeader label="Size" column="size" sort={sort} onSort={changeSort} className="w-24 text-right" right />
+                    <SortHeader label="Modified" column="modified" sort={sort} onSort={changeSort} className="w-44" />
                     <th className="w-28">Permissions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {files.map((f) => {
+                  {sorted.map((f) => {
                     const targets = targetsOf(f)
                     const many = targets.length > 1
                     return (
