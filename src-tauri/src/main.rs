@@ -106,6 +106,7 @@ fn main() {
             vbox::clone::vbox_clone,
             tray::app_settings_get,
             tray::app_settings_set,
+            menu::open_project_page,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

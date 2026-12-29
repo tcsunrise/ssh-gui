@@ -1,33 +1,15 @@
-//! The window's menu bar: a Help menu with links and an About box that shows
-//! the version.
+//! The window's menu bar: Settings and About open the app's own dialogs, and a
+//! Help menu links to the project pages.
 
-use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Runtime};
+use serde::Serialize;
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_opener::OpenerExt;
 
 const REPO: &str = "https://github.com/tcsunrise/ssh-gui";
 
 fn item<R: Runtime>(app: &AppHandle<R>, id: &str, text: &str) -> tauri::Result<MenuItem<R>> {
     MenuItem::with_id(app, id, text, true, None::<&str>)
-}
-
-fn about<R: Runtime>(app: &AppHandle<R>) -> AboutMetadata<'static> {
-    let info = app.package_info();
-    AboutMetadata {
-        name: Some(info.name.clone()),
-        version: Some(info.version.to_string()),
-        authors: Some(vec!["Cheng TANG".into()]),
-        comments: Some(format!(
-            "Desktop SSH manager: ssh config, keys, terminal, SFTP, VirtualBox and Claude Code (MCP).\n\nTauri {} · {} {}",
-            tauri::VERSION,
-            std::env::consts::OS,
-            std::env::consts::ARCH,
-        )),
-        website: Some(REPO.into()),
-        website_label: Some("GitHub".into()),
-        icon: app.default_window_icon().map(|i| i.clone().to_owned()),
-        ..Default::default()
-    }
 }
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -41,7 +23,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "releases", "Release Notes")?,
             &item(app, "issue", "Submit a Bug or Idea")?,
             &sep()?,
-            &PredefinedMenuItem::about(app, Some("About SSH GUI"), Some(about(app)))?,
+            &item(app, "about", "About SSH GUI")?,
         ],
     )?;
 
@@ -54,7 +36,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             "SSH GUI",
             true,
             &[
-                &PredefinedMenuItem::about(app, None, Some(about(app)))?,
+                &item(app, "about", "About SSH GUI")?,
+                &sep()?,
+                &MenuItem::with_id(app, "settings", "Settings…", true, Some("Cmd+,"))?,
                 &sep()?,
                 &PredefinedMenuItem::hide(app, None)?,
                 &PredefinedMenuItem::quit(app, None)?,
@@ -77,16 +61,63 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         return Menu::with_items(app, &[&app_menu, &edit, &help]);
     }
 
+    // Elsewhere a plain item in the bar opens the dialog in one click
     #[allow(unreachable_code)]
-    Menu::with_items(app, &[&help])
+    Menu::with_items(app, &[&item(app, "settings", "Settings")?, &help])
 }
 
-pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
-    let url = match event.id().as_ref() {
+/// What the About dialog shows
+#[derive(Clone, Serialize)]
+struct AboutInfo {
+    name: String,
+    version: String,
+    tauri: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    repo: &'static str,
+}
+
+fn about_info<R: Runtime>(app: &AppHandle<R>) -> AboutInfo {
+    let info = app.package_info();
+    AboutInfo {
+        name: info.name.clone(),
+        version: info.version.to_string(),
+        tauri: tauri::VERSION,
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        repo: REPO,
+    }
+}
+
+/// Brings the window forward and asks the page to open one of its dialogs
+fn show_dialog<R: Runtime, S: Serialize + Clone>(app: &AppHandle<R>, event: &str, payload: S) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = window.emit_to("main", event, payload);
+    }
+}
+
+fn open_page<R: Runtime>(app: &AppHandle<R>, page: &str) {
+    let url = match page {
         "homepage" => REPO.to_string(),
         "releases" => format!("{REPO}/releases"),
         "issue" => format!("{REPO}/issues/new"),
         _ => return,
     };
     let _ = app.opener().open_url(url, None::<&str>);
+}
+
+pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    match event.id().as_ref() {
+        "settings" => show_dialog(app, "open-settings", ()),
+        "about" => show_dialog(app, "open-about", about_info(app)),
+        page => open_page(app, page),
+    }
+}
+
+/// Opens one of the project's pages (homepage, releases, issue) in the browser
+#[tauri::command]
+pub fn open_project_page(app: AppHandle, page: String) {
+    open_page(&app, &page);
 }

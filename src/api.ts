@@ -247,3 +247,16 @@ export const vboxSuggestIp = (id: string) => invoke<IpSuggestion>('vbox_suggest_
 /** Clones a VM and moves the clone to its own host-only address; progress lines arrive on `onProgress` */
 export const vboxClone = (request: CloneRequest, onProgress: Channel<string>) =>
   invoke<{ id: string; name: string }>('vbox_clone', { request, onProgress })
+
+export interface AboutInfo {
+  name: string
+  version: string
+  tauri: string
+  os: string
+  arch: string
+  repo: string
+}
+
+export type ProjectPage = 'homepage' | 'releases' | 'issue'
+/** Opens one of the project's GitHub pages in the browser */
+export const openProjectPage = (page: ProjectPage) => invoke<void>('open_project_page', { page })

@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { listen } from '@tauri-apps/api/event'
 import { Toaster } from 'sonner'
-import { Box, EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Terminal, UserX } from 'lucide-react'
+import { Box, EyeOff, FileText, KeyRound, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserX } from 'lucide-react'
 import { Switch } from '@/components/ui/form'
+import AboutDialog from '@/components/AboutDialog'
+import AppLogo from '@/components/AppLogo'
 import SettingsDialog from '@/components/SettingsDialog'
 import { TerminalBar, TerminalPanel } from '@/components/TerminalPanel'
 import HostsPage from '@/pages/HostsPage'
@@ -90,6 +93,11 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
   const { hideIps, setHideIps, hideUsers, setHideUsers } = usePrivacy()
   const [collapsed, setCollapsed] = useStoredFlag('sidebarCollapsed', () => false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Opened from the Settings item in the window's menu bar
+  useEffect(() => {
+    const unlisten = listen('open-settings', () => setSettingsOpen(true))
+    return () => void unlisten.then((f) => f())
+  }, [])
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose
   const navItem = (active: boolean) =>
     cn(
@@ -103,7 +111,7 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
       <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between pl-2')}>
         {!collapsed && (
           <span className="flex items-center gap-2 font-semibold">
-            <Terminal className="size-5" /> SSH GUI
+            <AppLogo className="size-6" /> SSH GUI
           </span>
         )}
         <button
@@ -126,11 +134,9 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
             <Icon className="size-4" /> {!collapsed && label}
           </NavLink>
         ))}
-        <button title={collapsed ? 'Settings' : undefined} onClick={() => setSettingsOpen(true)} className={navItem(settingsOpen)}>
-          <Settings className="size-4" /> {!collapsed && 'Settings'}
-        </button>
       </nav>
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} dark={dark} setDark={setDark} />
+      <AboutDialog />
       <div className="mt-auto grid gap-3">
         <SidebarToggle icon={<EyeOff />} label="Hide IPs" checked={hideIps} onChange={setHideIps} collapsed={collapsed} />
         <SidebarToggle icon={<UserX />} label="Hide users" checked={hideUsers} onChange={setHideUsers} collapsed={collapsed} />
