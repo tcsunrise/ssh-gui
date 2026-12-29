@@ -466,7 +466,7 @@ function SessionTree({ hosts, onCollapse }: { hosts?: HostEntry[]; onCollapse: (
  * is collapsed or `hidden` (on pages unrelated to hosts) so sessions keep running.
  */
 export function TerminalPanel({ hidden = false }: { hidden?: boolean }) {
-  const { tabs, active, update, open, panelOpen: expanded, panelHeight, setPanelHeight, setShared } = useTerminals()
+  const { tabs, active, update, open, close, panelOpen: expanded, panelHeight, setPanelHeight, setShared } = useTerminals()
   const panelOpen = expanded && !hidden
   const { data: hosts } = useQuery({ queryKey: ['hosts'], queryFn: listHosts })
   const { data: bridge } = useBridgeStatus()
@@ -525,7 +525,7 @@ export function TerminalPanel({ hidden = false }: { hidden?: boolean }) {
                   disabled={bridge.auto_share}
                   onClick={() => setShared(tab.key, !tab.shared)}
                   className={cn(
-                    'absolute top-2 right-18 z-10 rounded-md border p-1.5 shadow-sm backdrop-blur transition-opacity [&_svg]:size-4',
+                    'absolute top-2 right-28 z-10 rounded-md border p-1.5 shadow-sm backdrop-blur transition-opacity [&_svg]:size-4',
                     isShared(tab, bridge.auto_share)
                       ? 'border-violet-500/40 bg-violet-500/10 text-violet-600 opacity-80 group-hover/term:opacity-100 dark:text-violet-400'
                       : 'bg-background/80 text-muted-foreground hover:text-foreground opacity-40 group-hover/term:opacity-80 hover:!opacity-100',
@@ -537,9 +537,16 @@ export function TerminalPanel({ hidden = false }: { hidden?: boolean }) {
               <button
                 title="Copy screenshot"
                 onClick={() => screenshot(tab.key)}
-                className="bg-background/80 text-muted-foreground hover:text-foreground absolute top-2 right-8 z-10 rounded-md border p-1.5 opacity-40 shadow-sm backdrop-blur transition-opacity group-hover/term:opacity-80 hover:!opacity-100 [&_svg]:size-4"
+                className="bg-background/80 text-muted-foreground hover:text-foreground absolute top-2 right-18 z-10 rounded-md border p-1.5 opacity-40 shadow-sm backdrop-blur transition-opacity group-hover/term:opacity-80 hover:!opacity-100 [&_svg]:size-4"
               >
                 <Camera />
+              </button>
+              <button
+                title="Close console"
+                onClick={() => close(tab.key)}
+                className="bg-background/80 text-muted-foreground hover:text-destructive absolute top-2 right-8 z-10 rounded-md border p-1.5 opacity-40 shadow-sm backdrop-blur transition-opacity group-hover/term:opacity-80 hover:!opacity-100 [&_svg]:size-4"
+              >
+                <X />
               </button>
               <TerminalView
                 alias={tab.alias}
