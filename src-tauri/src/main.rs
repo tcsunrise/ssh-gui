@@ -7,6 +7,7 @@ mod deploy;
 mod files;
 mod keys;
 mod known_hosts;
+mod menu;
 mod passwords;
 mod sftp;
 mod shell;
@@ -31,6 +32,9 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![tray::HIDDEN_ARG])))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .menu(menu::build)
+        .on_menu_event(menu::on_event)
         .manage(shell::Sessions::default())
         .manage(bridge::Bridge::default())
         // The window starts hidden (no blank flash) and is shown once the page has loaded.
