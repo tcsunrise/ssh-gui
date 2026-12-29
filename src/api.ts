@@ -25,6 +25,16 @@ export const saveHost = (original: string | null, entry: HostEntry) =>
   invoke<void>('save_host', { original, entry })
 export const deleteHost = (name: string) => invoke<void>('delete_host', { name })
 
+export interface AppSettings {
+  /** The window's close button hides it to the tray instead of quitting */
+  close_to_tray: boolean
+  /** Start at login, hidden in the tray */
+  autostart: boolean
+}
+
+export const appSettingsGet = () => invoke<AppSettings>('app_settings_get')
+export const appSettingsSet = (s: AppSettings) => invoke<AppSettings>('app_settings_set', { closeToTray: s.close_to_tray, autostart: s.autostart })
+
 /** The login password saved for an alias in the OS credential store */
 export const passwordGet = (alias: string) => invoke<string | null>('password_get', { alias })
 /** Save the alias's password; empty or null forgets it */

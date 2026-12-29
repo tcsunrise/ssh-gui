@@ -11,24 +11,41 @@ mod passwords;
 mod sftp;
 mod shell;
 mod ssh_config;
+mod tray;
 mod vbox;
 
 use std::time::Duration;
+use tauri::webview::PageLoadEvent;
 use tauri::Manager;
+use tauri_plugin_autostart::MacosLauncher;
 
 fn main() {
     deploy::handle_askpass();
 
-    tauri::Builder::default()
+    // Started by the login item: stay in the tray until the user opens the window
+    let hidden = tray::launched_hidden();
+
+    let app = tauri::Builder::default()
+        // First, so a second launch only brings the running window forward
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![tray::HIDDEN_ARG])))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(shell::Sessions::default())
         .manage(bridge::Bridge::default())
-        .setup(|app| {
+        // The window starts hidden (no blank flash) and is shown once the page has loaded.
+        // Not left to the frontend: a hidden WebView may never run requestAnimationFrame.
+        .on_page_load(move |webview, payload| {
+            if payload.event() == PageLoadEvent::Finished && !hidden {
+                let _ = webview.window().show();
+            }
+        })
+        .on_window_event(tray::on_window_event)
+        .setup(move |app| {
             bridge::init(app.handle());
-            // The frontend shows the window after its first paint; this is a
-            // fallback so the window never stays hidden if that fails
-            if let Some(window) = app.get_webview_window("main") {
+            tray::setup(app.handle())?;
+            // A last resort so the window never stays hidden if the page load event is missed
+            if let Some(window) = app.get_webview_window("main").filter(|_| !hidden) {
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(3));
                     let _ = window.show();
@@ -83,7 +100,17 @@ fn main() {
             vbox::vbox_find_ip,
             vbox::clone::vbox_suggest_ip,
             vbox::clone::vbox_clone,
+            tray::app_settings_get,
+            tray::app_settings_set,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|_app, _event| {
+        // macOS: clicking the Dock icon brings back a window hidden to the tray
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            tray::show_main(_app);
+        }
+    });
 }

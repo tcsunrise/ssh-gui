@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bot, Box, Copy, Eye, EyeOff, Palette, RefreshCw } from 'lucide-react'
+import { AppWindow, Bot, Box, Copy, Eye, EyeOff, Palette, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/display'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input, Switch } from '@/components/ui/form'
 import ConfirmDialog from '@/components/ConfirmDialog'
-import { bridgeRegenerateToken, bridgeUpdate, vboxSetPath, vboxStatus, type BridgeStatus } from '@/api'
+import { appSettingsGet, appSettingsSet, bridgeRegenerateToken, bridgeUpdate, vboxSetPath, vboxStatus, type BridgeStatus } from '@/api'
 import { useBridgeStatus } from '@/lib/bridge'
 import { usePrivacy } from '@/lib/privacy'
 import { cn, copyText, errorText } from '@/lib/utils'
@@ -198,6 +198,32 @@ function ClaudeSettings() {
   return status ? <BridgeSettings status={status} /> : null
 }
 
+function GeneralSettings() {
+  const queryClient = useQueryClient()
+  const { data: settings, error } = useQuery({ queryKey: ['appSettings'], queryFn: appSettingsGet })
+  const update = useMutation({
+    mutationFn: appSettingsSet,
+    onSuccess: (s) => queryClient.setQueryData(['appSettings'], s),
+    onError: (e) => toast.error(errorText(e)),
+  })
+  if (error) return <p className="text-destructive text-sm">{errorText(error)}</p>
+  if (!settings) return null
+  return (
+    <div>
+      <Row title="Close to tray" hint="The window's close button hides SSH GUI in the system tray, keeping consoles connected. Quit from the tray icon's menu.">
+        <Switch
+          checked={settings.close_to_tray}
+          disabled={update.isPending}
+          onCheckedChange={(close_to_tray) => update.mutate({ ...settings, close_to_tray })}
+        />
+      </Row>
+      <Row title="Launch at login" hint="Start SSH GUI when you sign in, hidden in the system tray.">
+        <Switch checked={settings.autostart} disabled={update.isPending} onCheckedChange={(autostart) => update.mutate({ ...settings, autostart })} />
+      </Row>
+    </div>
+  )
+}
+
 function AppearanceSettings({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => void }) {
   const { hideIps, setHideIps, hideUsers, setHideUsers } = usePrivacy()
   return (
@@ -216,6 +242,7 @@ function AppearanceSettings({ dark, setDark }: { dark: boolean; setDark: (v: boo
 }
 
 const SECTIONS = [
+  { id: 'general', label: 'General', icon: AppWindow, description: 'How SSH GUI starts and closes.' },
   { id: 'appearance', label: 'Appearance', icon: Palette, description: 'How SSH GUI looks.' },
   { id: 'claude', label: 'Claude', icon: Bot, description: 'Let Claude Code work in the consoles you share.' },
   { id: 'virtualbox', label: 'VirtualBox', icon: Box, description: 'Manage local VirtualBox VMs through VBoxManage.' },
@@ -253,6 +280,7 @@ export default function SettingsDialog(props: {
         <div className="min-w-0 flex-1 overflow-y-auto p-6 [scrollbar-gutter:stable]">
           <DialogTitle className="mb-1">{current.label}</DialogTitle>
           <DialogDescription className="mb-6">{current.description}</DialogDescription>
+          {section === 'general' && <GeneralSettings />}
           {section === 'appearance' && <AppearanceSettings dark={props.dark} setDark={props.setDark} />}
           {section === 'claude' && <ClaudeSettings />}
           {section === 'virtualbox' && <VirtualBoxSettings />}
