@@ -107,7 +107,7 @@ function Sidebar({ dark, setDark }: { dark: boolean; setDark: (v: boolean) => vo
     )
 
   return (
-    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r pt-5 pb-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-44 px-3')}>
+    <aside className={cn('bg-sidebar flex shrink-0 flex-col gap-6 border-r pt-5 pb-4 transition-[width]', collapsed ? 'w-14 px-2' : 'w-48 px-3')}>
       <div className={cn('flex items-center', collapsed ? 'justify-center' : 'justify-between pl-2')}>
         {!collapsed && (
           <span className="flex items-center gap-2 font-semibold">
